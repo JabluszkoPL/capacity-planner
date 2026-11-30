@@ -18,4 +18,4 @@ export * from "./context";
 export * from "./catalog";
 export { parseViewPath, type ParsedView } from "./ui";
 export { expandDates } from "./write";
-export { issueLink } from "./tracker";
+export { issueLink, finishRefresh, type RefreshAttempt } from "./tracker";

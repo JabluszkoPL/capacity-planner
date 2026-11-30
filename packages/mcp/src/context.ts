@@ -41,6 +41,14 @@ export interface ToolOutcome {
   navigate?: string;
   /** One line the app may show the user about a change it just made. */
   notice?: string;
+  /**
+   * Trackers the host must refresh from Jira, in this order, before it
+   * replies. Only refresh_tracker sets it, with `result` left null: a pure
+   * tool has neither the Jira credentials nor the network, so it only picks
+   * the trackers. The host runs the app's own refresh for each, dispatches
+   * what it yields, and builds the reply with `finishRefresh`.
+   */
+  refresh?: { trackerIds: ID[] };
 }
 
 /**

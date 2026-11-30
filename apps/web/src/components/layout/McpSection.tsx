@@ -58,12 +58,14 @@ function useMcpState(
 
 /**
  * AI assistants: the Mac app's MCP endpoint, so Claude Code, Codex and other
- * MCP clients on this Mac can read plans, teams and trackers, show things in
- * this window and - only when allowed separately - change plans.
+ * MCP clients on this Mac can read plans, teams and trackers, refresh trackers
+ * from Jira, show things in this window and - only when allowed separately -
+ * change plans.
  *
  * Both switches start off. The token is copied inside each install command,
  * never shown on its own. Jira credentials are not reachable through MCP at
- * all, whatever is switched on here. Mac app only: a browser tab has no
+ * all, whatever is switched on here: a refresh runs in this window with them,
+ * and only its result goes back. Mac app only: a browser tab has no
  * endpoint to offer.
  */
 export function McpSection() {
@@ -128,8 +130,9 @@ function McpSettings({ mcp }: { mcp: PlannerMcpBridge }) {
         description={
           <p>
             Let Claude Code, Codex and other MCP clients on this Mac read your
-            projects, plans, teams and Jira trackers while Planner is open, and
-            open things in this window. Your Jira connection is never shared.
+            projects, plans, teams and Jira trackers while Planner is open,
+            refresh trackers from Jira, and open things in this window. Your
+            Jira credentials are never shared.
           </p>
         }
       >
@@ -170,7 +173,7 @@ function McpSettings({ mcp }: { mcp: PlannerMcpBridge }) {
                   other devices. There is no undo; nothing can be deleted.
                 </span>
               ) : (
-                "Off: clients can read and open things, but not change them."
+                "Off: clients can read, open and refresh things, but not change plans or people."
               )}
             </p>
           }

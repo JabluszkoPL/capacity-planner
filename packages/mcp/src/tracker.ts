@@ -2,10 +2,10 @@
  * Read tools for Jira trackers: the reading, the history, and what changed.
  *
  * Everything comes from the tracker as it is stored - its last snapshot, its
- * samples, its maps. Nothing here talks to Jira (no tool refreshes a tracker:
- * that needs the Jira credentials, which never leave the window's own
- * storage), so a reading is as fresh as the last Refresh, and every result
- * says when that was.
+ * samples, its maps - so a reading is as fresh as the last Refresh, and every
+ * result says when that was. Nothing here talks to Jira. refresh_tracker only
+ * picks the trackers; the window refreshes them with its own credentials,
+ * which never leave its storage, and {@link finishRefresh} reports the result.
  *
  * The postmortem tool returns facts and links, not conclusions: what was added
  * to the plan, what Jira has that matches nothing, what the plan has that
@@ -25,7 +25,7 @@ import {
   type Tracker,
 } from "@planner/core";
 import { estimateUpdates, secondsToDays, trackerMapping } from "@planner/jira";
-import type { ToolContext } from "./context";
+import { ToolError, type ToolContext, type ToolOutcome } from "./context";
 import { findTracker } from "./resolve";
 
 const DEFAULT_HOURS_PER_DAY = 8;
@@ -218,31 +218,155 @@ function countBy(rows: IssueRow[]): Record<IssueClass, number> {
   return out;
 }
 
+/** One tracker's headline reading, as list_trackers shows it. */
+function trackerReading(ctx: ToolContext, t: Tracker) {
+  const project = projectOf(ctx.state, t);
+  const status = statusOf(ctx, t);
+  return {
+    id: t.id,
+    name: t.name,
+    initiativeKey: t.initiativeKey,
+    initiativeLink: issueLink(t.baseUrl, t.initiativeKey),
+    project: project ? { id: project.id, name: project.name } : null,
+    lastRefresh: t.snapshot?.fetchedAt ?? null,
+    snapshotAgeDays: ageDays(t.snapshot?.fetchedAt, ctx.now),
+    samples: t.samples?.length ?? 0,
+    status: status.kind,
+    ...(status.reason ? { reason: status.reason } : {}),
+    varianceDays: status.varianceDays,
+    bufferDays: status.bufferDays,
+    bufferUsedDays: status.bufferUsedDays,
+    projectedFinish: status.projectedFinish,
+    promisedFinish: status.bufferedEnd,
+  };
+}
+
 export function listTrackers(ctx: ToolContext) {
   return {
     today: ctx.today,
-    trackers: (ctx.state.trackers ?? []).map((t) => {
-      const project = projectOf(ctx.state, t);
-      const status = statusOf(ctx, t);
-      return {
-        id: t.id,
-        name: t.name,
-        initiativeKey: t.initiativeKey,
-        initiativeLink: issueLink(t.baseUrl, t.initiativeKey),
-        project: project ? { id: project.id, name: project.name } : null,
-        lastRefresh: t.snapshot?.fetchedAt ?? null,
-        snapshotAgeDays: ageDays(t.snapshot?.fetchedAt, ctx.now),
-        samples: t.samples?.length ?? 0,
-        status: status.kind,
-        ...(status.reason ? { reason: status.reason } : {}),
-        varianceDays: status.varianceDays,
-        bufferDays: status.bufferDays,
-        bufferUsedDays: status.bufferUsedDays,
-        projectedFinish: status.projectedFinish,
-        promisedFinish: status.bufferedEnd,
-      };
-    }),
+    trackers: (ctx.state.trackers ?? []).map((t) => trackerReading(ctx, t)),
   };
+}
+
+/* -------------------------------- refresh -------------------------------- */
+
+/**
+ * How one tracker's refresh went, as the window reports it. `failure` is the
+ * app's own failure kind ("not-configured", "auth", "unavailable", ...) and
+ * `message` the text the app would show in its toast; neither ever carries
+ * the credentials.
+ */
+export type RefreshAttempt =
+  | { trackerId: ID; ok: true }
+  | { trackerId: ID; ok: false; failure: string; message: string };
+
+/** Pick the trackers to refresh. The window does the refreshing. */
+export function refreshTrackerTool(
+  ctx: ToolContext,
+  args: { tracker?: string; all?: boolean },
+): ToolOutcome {
+  const trackers = ctx.state.trackers ?? [];
+  if (args.all && args.tracker !== undefined) {
+    throw new ToolError("Pass either tracker or all: true, not both.");
+  }
+  if (!args.all && args.tracker === undefined) {
+    throw new ToolError(
+      "Name the tracker to refresh (its id or exact name; list_trackers lists them), or pass all: true to refresh every tracker.",
+    );
+  }
+  if (args.all && trackers.length === 0) {
+    throw new ToolError("There are no trackers to refresh.");
+  }
+  const trackerIds = args.all
+    ? trackers.map((t) => t.id)
+    : [findTracker(ctx.state, args.tracker as string).id];
+  return { result: null, actions: [], refresh: { trackerIds } };
+}
+
+/** Failures the user has to fix in the window; retrying won't help. */
+const NEEDS_THE_USER = new Set(["not-configured", "auth", "unavailable"]);
+
+/**
+ * The reply to refresh_tracker, once the window has refreshed every tracker
+ * it was asked to and the store holds the results. `ctx.state` is the state
+ * after the refresh; `before` the state the call started from.
+ *
+ * Throws a {@link ToolError} when nothing could be refreshed, so the client
+ * sees a failed call with the reason rather than a result it might mistake
+ * for fresh data.
+ */
+export function finishRefresh(
+  ctx: ToolContext,
+  attempts: readonly RefreshAttempt[],
+  before: AppState,
+): ToolOutcome {
+  const previous = new Map(
+    (before.trackers ?? []).map((t) => [t.id, t.snapshot?.fetchedAt ?? null]),
+  );
+  const byId = new Map((ctx.state.trackers ?? []).map((t) => [t.id, t]));
+  const rows = attempts.map((a) => {
+    const t = byId.get(a.trackerId);
+    const previousRefresh = previous.get(a.trackerId) ?? null;
+    if (!t) {
+      return {
+        id: a.trackerId,
+        refreshed: false,
+        failure: "deleted",
+        error: "The tracker was deleted while it was being refreshed.",
+      };
+    }
+    if (a.ok) {
+      return { refreshed: true, previousRefresh, ...trackerReading(ctx, t) };
+    }
+    return {
+      id: t.id,
+      name: t.name,
+      initiativeKey: t.initiativeKey,
+      refreshed: false,
+      failure: a.failure,
+      error: a.message,
+      lastRefresh: t.snapshot?.fetchedAt ?? null,
+      snapshotAgeDays: ageDays(t.snapshot?.fetchedAt, ctx.now),
+    };
+  });
+
+  const done = attempts.filter((a) => a.ok).length;
+  if (done === 0) {
+    const lines = rows.map((r) => {
+      const name = "initiativeKey" in r ? r.initiativeKey : r.id;
+      const kept =
+        "lastRefresh" in r && r.lastRefresh
+          ? ` It keeps its snapshot from ${r.lastRefresh}.`
+          : "lastRefresh" in r
+            ? " It has never been refreshed."
+            : "";
+      return `${name} (${r.failure}): ${r.error}${kept}`;
+    });
+    const fix = attempts.some((a) => !a.ok && NEEDS_THE_USER.has(a.failure))
+      ? " The user has to fix this in the Planner window (Tracking page → Connect Jira, or Settings once connected); this server cannot see or change the Jira connection."
+      : "";
+    throw new ToolError(
+      `Could not refresh from Jira. ${lines.join(" ")}${fix}`,
+    );
+  }
+
+  const keys = rows
+    .filter((r) => r.refreshed && "initiativeKey" in r)
+    .map((r) => (r as { initiativeKey: string }).initiativeKey);
+  const notice =
+    attempts.length === 1
+      ? `Refreshed ${keys[0]} from Jira`
+      : `Refreshed ${done} of ${attempts.length} trackers from Jira`;
+  const result =
+    attempts.length === 1
+      ? { today: ctx.today, ...rows[0] }
+      : {
+          today: ctx.today,
+          refreshed: done,
+          failed: attempts.length - done,
+          trackers: rows,
+        };
+  return { result, actions: [], notice };
 }
 
 export function getTracker(

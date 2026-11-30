@@ -2,9 +2,17 @@ import { describe, expect, it } from "vitest";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AppState } from "@planner/core";
-import { runTool } from "./catalog";
+import {
+  availableTools,
+  DEFAULT_CALL_TIMEOUT_MS,
+  REFRESH_CALL_TIMEOUT_MS,
+  runTool,
+  TOOL_DEFINITIONS,
+  toolTimeoutMs,
+} from "./catalog";
 import { applyActions, ToolError, type ToolOutcome } from "./context";
 import { expandDates } from "./write";
+import { finishRefresh } from "./tracker";
 import { fixtureContext, IDS } from "./fixtures.test-util";
 
 type Any = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -202,6 +210,161 @@ describe("tracker tools", () => {
       include_samples: false,
     }).result;
     expect(lean.samples).toBeUndefined();
+  });
+});
+
+describe("refresh_tracker", () => {
+  it("is offered and runs with changes off, and reaches Jira only through the host", () => {
+    expect(availableTools({ allowWrites: false }).map((t) => t.name)).toContain(
+      "refresh_tracker",
+    );
+    const def = TOOL_DEFINITIONS.find((t) => t.name === "refresh_tracker");
+    expect(def).toMatchObject({
+      access: "refresh",
+      annotations: { readOnlyHint: false, openWorldHint: true },
+    });
+    // The timeout is the host's business, not the client's.
+    expect(def).not.toHaveProperty("timeoutMs");
+
+    const out = call(
+      "refresh_tracker",
+      { tracker: "apollo in jira" },
+      READ_ONLY,
+    );
+    expect(out.refresh).toEqual({ trackerIds: [IDS.tracker] });
+    expect(out.actions).toEqual([]);
+    expect(out.result).toBeNull();
+  });
+
+  it("picks every tracker with all: true", () => {
+    const out = call("refresh_tracker", { all: true }, READ_ONLY);
+    expect(out.refresh).toEqual({ trackerIds: [IDS.tracker] });
+  });
+
+  it("asks for a tracker, or all, but not both", () => {
+    expect(fails("refresh_tracker", {}, READ_ONLY)).toContain("all: true");
+    expect(
+      fails("refresh_tracker", { tracker: IDS.tracker, all: true }, READ_ONLY),
+    ).toContain("not both");
+    expect(fails("refresh_tracker", { tracker: "Zeus" }, READ_ONLY)).toBe(
+      'No tracker matches "Zeus". Known: "Apollo in Jira".',
+    );
+  });
+
+  it("gets longer than other tools to answer", () => {
+    expect(toolTimeoutMs("refresh_tracker")).toBe(REFRESH_CALL_TIMEOUT_MS);
+    expect(toolTimeoutMs("list_trackers")).toBe(DEFAULT_CALL_TIMEOUT_MS);
+    expect(toolTimeoutMs("nope")).toBe(DEFAULT_CALL_TIMEOUT_MS);
+  });
+
+  /** The fixture as if a refresh had just stored a new snapshot. */
+  function refreshedContext() {
+    const ctx = fixtureContext({ now: "2026-01-12T11:00:00.000Z" });
+    const tracker = ctx.state.trackers![0];
+    const state: AppState = {
+      ...ctx.state,
+      trackers: [
+        {
+          ...tracker,
+          snapshot: {
+            ...tracker.snapshot!,
+            fetchedAt: "2026-01-12T10:59:00.000Z",
+          },
+        },
+      ],
+    };
+    return { before: ctx.state, after: { ...ctx, state } };
+  }
+
+  it("reports the new lastRefresh and the headline reading", () => {
+    const { before, after } = refreshedContext();
+    const out = finishRefresh(
+      after,
+      [{ trackerId: IDS.tracker, ok: true }],
+      before,
+    );
+    expect(out.result).toMatchObject({
+      today: "2026-01-12",
+      refreshed: true,
+      id: IDS.tracker,
+      initiativeKey: "ACME-1",
+      lastRefresh: "2026-01-12T10:59:00.000Z",
+      previousRefresh: "2026-01-12T08:00:00.000Z",
+      snapshotAgeDays: 0,
+    });
+    expect(typeof (out.result as Any).status).toBe("string");
+    expect(out.notice).toBe("Refreshed ACME-1 from Jira");
+  });
+
+  it("fails the call, saying why and how old the data is, when Jira could not be read", () => {
+    const ctx = fixtureContext();
+    let message = "";
+    try {
+      finishRefresh(
+        ctx,
+        [
+          {
+            trackerId: IDS.tracker,
+            ok: false,
+            failure: "auth",
+            message:
+              "Jira rejected your email and token. Check them in Jira settings.",
+          },
+        ],
+        ctx.state,
+      );
+    } catch (err) {
+      expect(err).toBeInstanceOf(ToolError);
+      message = (err as Error).message;
+    }
+    expect(message).toContain(
+      "ACME-1 (auth): Jira rejected your email and token",
+    );
+    expect(message).toContain(
+      "It keeps its snapshot from 2026-01-12T08:00:00.000Z",
+    );
+    expect(message).toContain("The user has to fix this in the Planner window");
+  });
+
+  it("returns successes and failures side by side when some trackers refresh", () => {
+    const { before, after } = refreshedContext();
+    const second = {
+      ...after.state.trackers![0],
+      id: "tr-2",
+      name: "Zeus",
+      initiativeKey: "ACME-2",
+    };
+    after.state = {
+      ...after.state,
+      trackers: [...after.state.trackers!, second],
+    };
+    const out = finishRefresh(
+      after,
+      [
+        { trackerId: IDS.tracker, ok: true },
+        {
+          trackerId: "tr-2",
+          ok: false,
+          failure: "not-found",
+          message: "ACME-2 does not exist, or your account cannot see it.",
+        },
+      ],
+      before,
+    );
+    expect(out.result).toMatchObject({
+      refreshed: 1,
+      failed: 1,
+      trackers: [
+        { id: IDS.tracker, refreshed: true },
+        {
+          id: "tr-2",
+          refreshed: false,
+          failure: "not-found",
+          error: "ACME-2 does not exist, or your account cannot see it.",
+        },
+      ],
+    });
+    expect(out.notice).toBe("Refreshed 1 of 2 trackers from Jira");
   });
 });
 

@@ -105,6 +105,37 @@ describe("the MCP endpoint", () => {
     );
   });
 
+  it("offers and relays refresh_tracker with changes off, marked as reaching Jira", async () => {
+    const { url, callTool } = await start(false);
+    const list = await (
+      await post(url, { jsonrpc: "2.0", id: 1, method: "tools/list" })
+    ).json();
+    const refresh = list.result.tools.find(
+      (t: { name: string }) => t.name === "refresh_tracker",
+    );
+    expect(refresh).toMatchObject({
+      annotations: { readOnlyHint: false, openWorldHint: true },
+    });
+    // How long the window may take is the host's business, not the client's.
+    expect(refresh).not.toHaveProperty("timeoutMs");
+    expect(refresh).not.toHaveProperty("access");
+
+    const call = await (
+      await post(url, {
+        jsonrpc: "2.0",
+        id: 2,
+        method: "tools/call",
+        params: { name: "refresh_tracker", arguments: { tracker: "x" } },
+      })
+    ).json();
+    expect(callTool).toHaveBeenCalledWith(
+      "refresh_tracker",
+      { tracker: "x" },
+      { allowWrites: false },
+    );
+    expect(call.result.isError).toBeUndefined();
+  });
+
   it("refuses a browser, a wrong token and a GET before reading anything", async () => {
     const { url, callTool } = await start();
     const ping = { jsonrpc: "2.0", id: 1, method: "ping" };

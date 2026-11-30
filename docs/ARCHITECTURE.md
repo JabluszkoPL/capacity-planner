@@ -73,7 +73,7 @@ through the sync server's `/api/jira` proxy, and a browser with neither can
 still read the last snapshot it synced but cannot refresh. Keeping the transport
 out of the package means all three share one client and one set of tests.
 
-Both hosts that *can* reach Jira validate the target before opening a socket
+Both hosts that _can_ reach Jira validate the target before opening a socket
 (`apps/desktop/electron/jira.ts`, `apps/server/src/jiraProxy.ts`): an Atlassian
 host, a REST path, and writes only when explicitly enabled. Those two are the
 only places in the system that will fetch a URL on the user's behalf, so the
@@ -143,7 +143,9 @@ Two hosts share it. The Mac app's main process serves it over loopback HTTP
 with a bearer token and lists tools from the catalogue; each call is relayed
 to the window, which runs the tool on its live store and dispatches the
 actions. So an AI client's edit takes exactly the path below, and UI tools can
-navigate the window. See [MCP.md](MCP.md).
+navigate the window. The one tool that needs more than the store,
+`refresh_tracker`, only picks trackers; the window then runs its own Refresh
+for each, with the Jira credentials it already holds. See [MCP.md](MCP.md).
 
 ## How an edit travels
 

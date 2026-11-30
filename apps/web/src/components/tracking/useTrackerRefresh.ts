@@ -4,7 +4,7 @@ import { useAppStore } from "@planner/client-runtime";
 import { useToast } from "../ui/Toast";
 import { createJiraTransport } from "../../lib/jiraTransport";
 import { useJiraSettings } from "../../lib/useJiraSettings";
-import { refreshTracker } from "../../lib/refreshTracker";
+import { refreshActions, refreshTracker } from "../../lib/refreshTracker";
 import { readTagAliases } from "../../lib/tagAliases";
 
 /**
@@ -15,7 +15,7 @@ import { readTagAliases } from "../../lib/tagAliases";
  * lives here rather than being written twice and drifting.
  */
 export function useTrackerRefresh() {
-  const { state, actions } = useAppStore();
+  const { state, dispatch } = useAppStore();
   const settings = useJiraSettings();
   const toast = useToast();
   const [busyIds, setBusyIds] = useState<ReadonlySet<string>>(new Set());
@@ -38,15 +38,9 @@ export function useTrackerRefresh() {
           tagAliases: readTagAliases(),
         });
         if (result.ok) {
-          if (result.mapping) {
-            actions.setTrackerTaskMap(tracker.id, result.mapping.taskMap);
-            actions.setTrackerAddedScope(tracker.id, result.mapping.addedScope);
+          for (const action of refreshActions(tracker.id, result)) {
+            dispatch(action);
           }
-          actions.setTrackerSnapshot(
-            tracker.id,
-            result.snapshot,
-            result.sample,
-          );
           if (!options.quiet) {
             toast(`${tracker.initiativeKey} refreshed`);
           }
@@ -72,7 +66,7 @@ export function useTrackerRefresh() {
         });
       }
     },
-    [actions, settings, state, toast, transport],
+    [dispatch, settings, state, toast, transport],
   );
 
   return { refresh, busyIds, transport, settings };

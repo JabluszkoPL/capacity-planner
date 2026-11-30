@@ -1045,7 +1045,9 @@ export interface StoreValue {
   /**
    * Apply one typed action as it is, ids and all. For a host that plans its
    * edits as actions elsewhere (the MCP bridge, whose tools return the
-   * actions a click would dispatch). Components use `actions` instead.
+   * actions a click would dispatch, and a Jira refresh, whose actions the
+   * Refresh button and refresh_tracker both take from one function).
+   * Components use `actions` instead.
    */
   dispatch: (action: Action) => void;
   actions: {

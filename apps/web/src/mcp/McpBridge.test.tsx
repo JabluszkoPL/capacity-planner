@@ -3,10 +3,11 @@ import { render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { AppStoreProvider, useAppStore } from "@planner/client-runtime";
 import type { AppState } from "@planner/core";
+import type { JiraRequest, JiraResponse, JiraTransport } from "@planner/jira";
 import { ToastProvider, ToastHost } from "../components/ui/Toast";
-import { McpBridge } from "./McpBridge";
+import { McpBridge, redactCredentials } from "./McpBridge";
 import type { McpCallReply, PlannerMcpBridge } from "../lib/hostBridge";
-import { JIRA_SETTINGS_KEY } from "../lib/jiraSettings";
+import { EMPTY_SETTINGS, JIRA_SETTINGS_KEY } from "../lib/jiraSettings";
 
 type Handler = (
   name: string,
@@ -47,7 +48,90 @@ const STATE: AppState = {
       ],
     },
   ],
+  trackers: [
+    {
+      id: "tr-1",
+      name: "Apollo in Jira",
+      initiativeUrl: "https://acme.atlassian.net/browse/ACME-1",
+      initiativeKey: "ACME-1",
+      baseUrl: "https://acme.atlassian.net",
+      snapshot: {
+        fetchedAt: "2026-01-02T09:00:00.000Z",
+        initiative: {
+          key: "ACME-1",
+          summary: "Apollo",
+          issueType: "Initiative",
+          status: "In Progress",
+          statusCategory: "indeterminate",
+          updated: "2026-01-02T09:00:00.000Z",
+        },
+        epics: [],
+        fieldIds: {},
+      },
+    },
+  ],
 };
+
+const SITE = "https://acme.atlassian.net";
+const CREDENTIALS = {
+  baseUrl: SITE,
+  email: "me@example.com",
+  apiToken: "SECRET-JIRA-TOKEN",
+};
+
+function jiraIssue(key: string, type: string, extra = {}) {
+  return {
+    key,
+    id: key,
+    fields: {
+      summary: `${type} ${key}`,
+      issuetype: { name: type },
+      status: { name: "In Progress", statusCategory: { key: "indeterminate" } },
+      updated: "2026-01-12T09:00:00.000Z",
+      ...extra,
+    },
+  };
+}
+
+/** A Jira with one initiative, one epic and one story; or one that says no. */
+function fakeJira(failWith?: number) {
+  const requests: JiraRequest[] = [];
+  const transport: JiraTransport = {
+    canWrite: false,
+    async request(req): Promise<JiraResponse> {
+      requests.push(req);
+      if (failWith) return { status: failWith, body: { errorMessages: [] } };
+      if (req.path.startsWith("/rest/api/3/field")) {
+        return { status: 200, body: [] };
+      }
+      if (req.path.startsWith("/rest/api/3/issue/ACME-1")) {
+        return { status: 200, body: jiraIssue("ACME-1", "Initiative") };
+      }
+      if (req.path.startsWith("/rest/api/3/search/jql")) {
+        const jql = String((req.body as { jql?: string } | undefined)?.jql);
+        if (jql.includes("parent = ACME-1")) {
+          return {
+            status: 200,
+            body: { issues: [jiraIssue("ACME-10", "Epic")] },
+          };
+        }
+        if (jql.includes("ACME-10")) {
+          return {
+            status: 200,
+            body: {
+              issues: [
+                jiraIssue("ACME-11", "Story", { parent: { key: "ACME-10" } }),
+              ],
+            },
+          };
+        }
+        return { status: 200, body: { issues: [] } };
+      }
+      return { status: 404, body: {} };
+    },
+  };
+  return { transport, requests };
+}
 
 function installHost() {
   let handler: Handler | null = null;
@@ -105,12 +189,12 @@ function Probe() {
   );
 }
 
-function renderApp() {
+function renderApp(jira?: JiraTransport) {
   return render(
     <ToastProvider>
       <AppStoreProvider initial={STATE}>
         <MemoryRouter initialEntries={["/"]}>
-          <McpBridge />
+          <McpBridge jiraTransport={jira} />
           <Routes>
             <Route path="*" element={<Probe />} />
           </Routes>
@@ -238,5 +322,101 @@ describe("McpBridge", () => {
     expect(text).not.toContain("SECRET-JIRA-TOKEN");
     expect(text).not.toContain("me@example.com");
     expect(host.served()).toBeGreaterThan(0);
+  });
+
+  it("refreshes a tracker through the window's own Jira connection, with changes off", async () => {
+    localStorage.setItem(JIRA_SETTINGS_KEY, JSON.stringify(CREDENTIALS));
+    const jira = fakeJira();
+    const host = installHost();
+    renderApp(jira.transport);
+    const reply = await host.call("refresh_tracker", { tracker: "ACME-1" });
+    // Names resolve as everywhere else: ids or names, not initiative keys.
+    expect(reply).toEqual({ error: expect.stringContaining("No tracker") });
+
+    const started = Date.now();
+    const ok = (await host.call(
+      "refresh_tracker",
+      { tracker: "Apollo in Jira" },
+      false,
+    )) as { result: Record<string, unknown> };
+    expect(ok).toMatchObject({
+      result: {
+        refreshed: true,
+        id: "tr-1",
+        previousRefresh: "2026-01-02T09:00:00.000Z",
+      },
+    });
+    const lastRefresh = ok.result.lastRefresh as string;
+    expect(Date.parse(lastRefresh)).toBeGreaterThanOrEqual(started - 1000);
+    // The credentials went to Jira, and nowhere else.
+    expect(jira.requests[0].auth).toMatch(/^Basic /);
+    // Reads only: GETs, and the POST that JQL search uses.
+    for (const req of jira.requests) {
+      expect(
+        req.method === "GET" ||
+          (req.method === "POST" && req.path === "/rest/api/3/search/jql"),
+        `${req.method} ${req.path}`,
+      ).toBe(true);
+    }
+    expect(JSON.stringify(ok)).not.toContain("SECRET-JIRA-TOKEN");
+    expect(JSON.stringify(ok)).not.toContain("me@example.com");
+
+    // The store took it: the next call reads the new snapshot.
+    const list = (await host.call("list_trackers")) as {
+      result: { trackers: { lastRefresh: string }[] };
+    };
+    expect(list.result.trackers[0].lastRefresh).toBe(lastRefresh);
+    expect(
+      await screen.findByText(/AI assistant: Refreshed ACME-1 from Jira/),
+    ).toBeInTheDocument();
+  });
+
+  it("says Jira is not connected, without asking Jira", async () => {
+    const jira = fakeJira();
+    const host = installHost();
+    renderApp(jira.transport);
+    const reply = await host.call("refresh_tracker", { all: true });
+    expect(reply).toEqual({
+      error: expect.stringContaining("Connect Jira first"),
+    });
+    expect((reply as { error: string }).error).toContain(
+      "It keeps its snapshot from 2026-01-02T09:00:00.000Z",
+    );
+    expect(jira.requests).toHaveLength(0);
+  });
+
+  it("says when Jira rejects the token, and keeps the old snapshot", async () => {
+    localStorage.setItem(JIRA_SETTINGS_KEY, JSON.stringify(CREDENTIALS));
+    const host = installHost();
+    renderApp(fakeJira(401).transport);
+    const reply = (await host.call("refresh_tracker", {
+      tracker: "tr-1",
+    })) as { error: string };
+    expect(reply.error).toContain("Jira rejected your email and token");
+    expect(reply.error).toContain("(auth)");
+    expect(reply.error).toContain("The user has to fix this");
+    expect(reply.error).not.toContain("SECRET-JIRA-TOKEN");
+    const list = (await host.call("list_trackers")) as {
+      result: { trackers: { lastRefresh: string }[] };
+    };
+    expect(list.result.trackers[0].lastRefresh).toBe(
+      "2026-01-02T09:00:00.000Z",
+    );
+    expect(
+      await screen.findByText(/AI assistant could not refresh ACME-1/),
+    ).toBeInTheDocument();
+  });
+
+  it("scrubs credentials from any message bound for a client", () => {
+    const s = { ...EMPTY_SETTINGS, ...CREDENTIALS };
+    expect(
+      redactCredentials(
+        "token SECRET-JIRA-TOKEN for me@example.com, header Basic bWVAZXhhbXBsZS5jb206U0VDUkVULUpJUkEtVE9LRU4=",
+        s,
+      ),
+    ).toBe("token [redacted] for [redacted], header Basic [redacted]");
+    expect(redactCredentials("nothing here", EMPTY_SETTINGS)).toBe(
+      "nothing here",
+    );
   });
 });

@@ -15,9 +15,13 @@
  *  - `view`: changes what the open window shows. Also allowed whenever MCP is
  *    on - a few of these (a tracker's team selection, a plan's view mode) are
  *    saved with the data, but they only change how it is shown.
+ *  - `refresh`: pulls fresh tracker data from Jira (read-only) with the
+ *    window's own credentials, and stores it as a click on Refresh would.
+ *    Allowed whenever MCP is on: it changes only derived data and today's
+ *    buffer reading, never anything the user authored (see docs/MCP.md).
  *  - `write`: changes plans, teams or people. Only with "Allow changes" on.
  */
-export type ToolAccess = "read" | "view" | "write";
+export type ToolAccess = "read" | "view" | "refresh" | "write";
 
 export type JsonSchema =
   | {
@@ -55,8 +59,8 @@ export interface ToolAnnotations {
   readOnlyHint: boolean;
   destructiveHint?: boolean;
   idempotentHint?: boolean;
-  /** Always false: no tool reaches anything outside the app. */
-  openWorldHint: false;
+  /** True only for refresh_tracker, the one tool that reaches Jira (to read). */
+  openWorldHint: boolean;
 }
 
 export interface ToolDefinition {

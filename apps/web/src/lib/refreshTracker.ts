@@ -7,10 +7,14 @@
  * which matters because "Jira rejected the token" and "this browser cannot
  * reach Jira at all" need very different words and very different fixes.
  *
+ * The MCP bridge's refresh_tracker runs the same code too, so a refresh an AI
+ * client asks for is the button's refresh, failures and all.
+ *
  * Nothing here throws. A refresh that fails returns a result the caller shows
  * as a toast, and the tracker keeps the snapshot it already had — a stale
  * snapshot is far more useful than an empty panel.
  */
+import type { Action } from "@planner/client-runtime/actions";
 import {
   JiraError,
   basicAuth,
@@ -197,6 +201,38 @@ export async function refreshTracker(
     status.kind === "no-baseline" ? null : sampleFromStatus(status);
 
   return { ok: true, snapshot, sample, mapping };
+}
+
+/**
+ * What a successful refresh stores: the mapping first, so the sample that
+ * lands with the snapshot counts new tasks as the table will show them.
+ */
+export function refreshActions(
+  trackerId: string,
+  result: Extract<RefreshOutcome, { ok: true }>,
+): Action[] {
+  const actions: Action[] = [];
+  if (result.mapping) {
+    actions.push(
+      {
+        type: "setTrackerTaskMap",
+        id: trackerId,
+        taskMap: result.mapping.taskMap,
+      },
+      {
+        type: "setTrackerAddedScope",
+        id: trackerId,
+        addedScope: result.mapping.addedScope,
+      },
+    );
+  }
+  actions.push({
+    type: "setTrackerSnapshot",
+    id: trackerId,
+    snapshot: result.snapshot,
+    sample: result.sample,
+  });
+  return actions;
 }
 
 /** Whole days since a snapshot was taken, or null when there is none. */

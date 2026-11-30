@@ -10,12 +10,19 @@
  *
  * The renderer never sees a request, only `{ name, args }`; it never answers
  * the client, only this process. And the window's Jira credentials stay in its
- * own storage: no tool asks for them and none of them could be relayed.
+ * own storage: refresh_tracker runs the window's own Refresh there, and only
+ * the outcome (a reading, or why Jira refused) comes back through here.
  */
 import { BrowserWindow, ipcMain } from "electron";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
-import { toolError, toolResult, type CallToolResult } from "@planner/mcp";
+import {
+  toolAccess,
+  toolError,
+  toolResult,
+  toolTimeoutMs,
+  type CallToolResult,
+} from "@planner/mcp";
 import { CHANNELS } from "./ipc";
 import {
   loadMcpSettings,
@@ -24,9 +31,6 @@ import {
   type McpSettings,
 } from "./mcpSettings";
 import { startMcpServer, type RunningMcpServer } from "./mcpServer";
-
-/** A tool that takes longer than this has hung (the window froze or closed). */
-const CALL_TIMEOUT_MS = 30_000;
 
 export interface McpState {
   enabled: boolean;
@@ -88,11 +92,20 @@ export function createMcpHost(options: { dataDir: string; version: string }) {
       );
     }
     const id = randomUUID();
+    // A tool that takes longer than this has hung (the window froze or
+    // closed). A Jira refresh is allowed much longer than the rest.
+    const timeoutMs = toolTimeoutMs(name);
     return new Promise((resolve) => {
       const timer = setTimeout(() => {
         pending.delete(id);
-        resolve(toolError("Planner did not answer in time."));
-      }, CALL_TIMEOUT_MS);
+        resolve(
+          toolError(
+            toolAccess(name) === "refresh"
+              ? `Planner did not finish refreshing within ${Math.round(timeoutMs / 1000)} s. The refresh may still complete in the window: check lastRefresh with list_trackers.`
+              : "Planner did not answer in time.",
+          ),
+        );
+      }, timeoutMs);
       pending.set(id, { resolve, timer });
       window.webContents.send(CHANNELS.mcpCall, {
         id,

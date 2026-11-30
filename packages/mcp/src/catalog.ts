@@ -21,6 +21,7 @@ import {
   getTrackerIssues,
   getTrackerScopeChanges,
   listTrackers,
+  refreshTrackerTool,
 } from "./tracker";
 import {
   addEpic,
@@ -84,7 +85,19 @@ const obj = (
 
 interface ToolEntry extends ToolDefinition {
   run(ctx: ToolContext, args: never): ToolOutcome;
+  /** How long the main process waits for the window; default 30 s. */
+  timeoutMs?: number;
 }
+
+/** How long the main process waits for the window to answer most calls. */
+export const DEFAULT_CALL_TIMEOUT_MS = 30_000;
+
+/**
+ * How long refresh_tracker may take. A large initiative is several paged Jira
+ * searches, and `all` refreshes trackers one after another (a burst in
+ * parallel is the quickest way to get rate-limited).
+ */
+export const REFRESH_CALL_TIMEOUT_MS = 10 * 60_000;
 
 function readTool(
   name: string,
@@ -228,6 +241,29 @@ const ENTRIES: ToolEntry[] = [
     obj({ tracker: ref("tracker") }, ["tracker"]),
     (ctx, args) => getTrackerScopeChanges(ctx, args),
   ),
+  {
+    name: "refresh_tracker",
+    title: "Refresh a tracker from Jira",
+    description:
+      "Pull fresh data from Jira for one tracker, or for every tracker with all: true, exactly as pressing Refresh in the app does, and wait until it is stored. Returns the new lastRefresh (and previousRefresh) with the headline reading, or - when Jira could not be read - why: Jira not connected in the app, token rejected, no access to the initiative, rate-limited or unreachable; the tracker then keeps its previous snapshot. Reads Jira only and never writes to it. Each refresh stores the new snapshot and today's buffer sample (replacing one taken earlier today). Can take a minute for a large initiative; call it before quoting numbers when lastRefresh is old.",
+    access: "refresh",
+    inputSchema: obj({
+      tracker: ref("tracker"),
+      all: {
+        type: "boolean",
+        description:
+          "true = refresh every tracker, one after another, instead of one.",
+      },
+    }),
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: true,
+    },
+    run: (ctx, args) => refreshTrackerTool(ctx, args),
+    timeoutMs: REFRESH_CALL_TIMEOUT_MS,
+  },
   readTool(
     "get_current_view",
     "Get the current view",
@@ -647,7 +683,7 @@ const BY_NAME = new Map(ENTRIES.map((e) => [e.name, e]));
 
 /** Every tool's public definition, in catalogue order. */
 export const TOOL_DEFINITIONS: readonly ToolDefinition[] = ENTRIES.map(
-  ({ run: _run, ...def }) => def,
+  ({ run: _run, timeoutMs: _timeoutMs, ...def }) => def,
 );
 
 /** The tools a client may see with the given settings. */
@@ -661,6 +697,11 @@ export function availableTools(options: {
 
 export function toolAccess(name: string): ToolAccess | null {
   return BY_NAME.get(name)?.access ?? null;
+}
+
+/** How long the main process should wait for the window to run a tool. */
+export function toolTimeoutMs(name: string): number {
+  return BY_NAME.get(name)?.timeoutMs ?? DEFAULT_CALL_TIMEOUT_MS;
 }
 
 /**
@@ -692,4 +733,4 @@ export const SERVER_INSTRUCTIONS = `Planner is a capacity-planning app: projects
 - Dates are YYYY-MM-DD. Days off and helper windows accept ranges as YYYY-MM-DD..YYYY-MM-DD (weekdays only).
 - Changes go to the user's real data and sync to their other devices. There is no undo, and nothing can be deleted over MCP. To try something out, copy_project first and change the copy.
 - A stored plan does not update itself: after changing estimates, people, days off or dates, call run_plan (or preview_plan to look without saving).
-- Tracker data is as of the last refresh in the app; this server cannot refresh from Jira or write to it.`;
+- Tracker data is as of each tracker's lastRefresh. refresh_tracker pulls fresh data from Jira with the connection saved in the app (it reads Jira, never writes to it); call it before quoting numbers when lastRefresh is old. If it fails, say why and that the numbers are as of lastRefresh. No tool writes to Jira.`;

@@ -430,10 +430,15 @@ open forward from today. It answers who should pick up which task next, when
 each person runs out of work, and when all of it is done.
 
 - **Only To Do and In Progress.** Tasks Jira has finished are gone, and so
-  are tasks in review or ready to deploy: nobody needs to pick them up, and the
-  **Left out** line counts them. Tick **Also plan tasks in review or ready to
-  deploy** to plan them too (⏸), at their whole estimate, which is how the
-  status still counts them until they are Done. A task counts as estimated
+  are tasks past In Progress: in review, in QA or retest, ready to deploy. It
+  is the same rule as **Count tasks past To Do and In Progress as done** above,
+  so a task a developer has handed on to QA is not planned as their (or the QA
+  person's) work in progress. Statuses that mean the work is still in hand
+  (In Progress, In Development, Blocked, On Hold) stay. The **Left out** line
+  counts them by Jira status. Tick **Also plan tasks past In Progress** to
+  plan them too (⏸), at their whole estimate, with whoever has them in Jira,
+  which is how the status counts them until they are Done unless that box is
+  ticked. **Plan sprints automatically** follows the same rule. A task counts as estimated
   when the plan or Jira gives it days; when the plan has none, Jira's estimate
   is used.
 - **Nice-to-have work only on request.** Epics set to **Nice to have** are
@@ -470,8 +475,8 @@ each person runs out of work, and when all of it is done.
 
 **Compared with the status above** sets each specialization's finish here
 beside the status table's projected finish, and says what accounts for any
-gap: tasks in review or ready to deploy (planned here only when ticked, but
-counted by the status until Done), Jira tasks not in the plan (the status
+gap: tasks past In Progress (said only when one side plans them and the other
+doesn't, which depends on the two boxes), Jira tasks not in the plan (the status
 leaves them out until they have a specialization), Jira estimates for tasks the plan hasn't estimated,
 work in progress Jira says is nearly done (the status counts its whole
 estimate until Done), and the layout itself. Here each task goes to one

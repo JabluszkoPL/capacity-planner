@@ -20,7 +20,15 @@ interface RemainingWorkPanelProps {
   today: string;
   /** The tracker's status, to set this forecast's dates beside its own. */
   status?: TrackerStatus;
+  /**
+   * Whether that status counts tasks past To Do and In Progress as done (its
+   * box on the Overview), so the comparison explains the difference right.
+   */
+  pastInProgressDone?: boolean;
 }
+
+/** What "past In Progress" covers, said the same way everywhere here. */
+const PAST_IN_PROGRESS = "past In Progress (in review, QA, ready to deploy)";
 
 function plural(n: number, word: string, many = `${word}s`): string {
   return `${n} ${n === 1 ? word : many}`;
@@ -182,6 +190,7 @@ interface SpecComparison {
 export function compareWithStatus(
   work: RemainingWork,
   status: TrackerStatus,
+  pastInProgressDone = false,
 ): SpecComparison[] {
   const endPhase = new Set(
     (status.deadlines?.endPhase ?? []).map((s) => specKey(s)),
@@ -239,9 +248,16 @@ export function compareWithStatus(
       const waiting = work.waitingToClose.bySpecialization.find(
         (w) => specKey(w.specialization) === key,
       );
-      if (!work.countWaiting && waiting) {
+      // Both sides use the same rule for what is past In Progress; they
+      // differ only when one counts those tasks as work and the other doesn't.
+      const one = waiting?.tasks === 1;
+      if (waiting && !work.countWaiting && !pastInProgressDone) {
         reasons.push(
-          `−${days(waiting.days)} d: ${plural(waiting.tasks, "task")} in review or ready to deploy ${waiting.tasks === 1 ? "isn't" : "aren't"} planned here; the status still counts ${waiting.tasks === 1 ? "it" : "them"} until Done (its "closed today" figure leaves ${waiting.tasks === 1 ? "it" : "them"} out too)`,
+          `−${days(waiting.days)} d: ${plural(waiting.tasks, "task")} ${PAST_IN_PROGRESS} ${one ? "isn't" : "aren't"} planned here; the status counts ${one ? "it" : "them"} as work left until Done, unless "Count tasks past To Do and In Progress as done" is ticked`,
+        );
+      } else if (waiting && work.countWaiting && pastInProgressDone) {
+        reasons.push(
+          `+${days(waiting.days)} d: ${plural(waiting.tasks, "task")} ${PAST_IN_PROGRESS} ${one ? "is" : "are"} planned here; the status counts ${one ? "it" : "them"} as done`,
         );
       }
       const isEndPhase = Boolean(r.phase) || endPhase.has(key);
@@ -318,9 +334,10 @@ export function RemainingWorkPanel({
   teams,
   today,
   status,
+  pastInProgressDone = false,
 }: RemainingWorkPanelProps) {
-  // Only To Do and In Progress by default: nobody needs to pick up work in
-  // review. Ticking the box plans it too, as the status counts it.
+  // Only To Do and In Progress by default: nobody needs to pick up work
+  // handed on to review or QA. Ticking the box plans it too.
   const [countWaiting, setCountWaiting] = useState(false);
   // Must-do work only by default, as the status reads it; ticking the box
   // lays out the nice-to-have epics on top.
@@ -358,7 +375,9 @@ export function RemainingWorkPanel({
   const last = work.people.filter(
     (p) => p.finish !== null && p.finish === work.finish,
   );
-  const comparison = status ? compareWithStatus(work, status) : [];
+  const comparison = status
+    ? compareWithStatus(work, status, pastInProgressDone)
+    : [];
   const groups = groupBySpecialization(work.people);
   const endPhase = new Set(
     comparison.filter((r) => r.endPhase).map((r) => specKey(r.specialization)),
@@ -377,7 +396,9 @@ export function RemainingWorkPanel({
   const leftOut = [
     !work.countWaiting &&
       work.waitingToClose.tasks > 0 &&
-      `${plural(work.waitingToClose.tasks, "task")} in review or ready to deploy (${days(work.waitingToClose.days)} d)`,
+      `${plural(work.waitingToClose.tasks, "task")} past In Progress, ${days(work.waitingToClose.days)} d (${work.waitingToClose.statuses
+        .map((s) => `${s.status || "no status"} ${s.tasks}`)
+        .join(", ")})`,
     work.unestimated > 0 &&
       `${plural(work.unestimated, "task")} without an estimate${
         work.unestimatedTasks.some((u) => u.key)
@@ -405,8 +426,8 @@ export function RemainingWorkPanel({
             checked={countWaiting}
             onChange={(e) => setCountWaiting(e.target.checked)}
           />{" "}
-          Also plan tasks in review or ready to deploy (as the status counts
-          them)
+          Also plan tasks past In Progress (in review, QA, ready to deploy), at
+          their whole estimate
         </label>
       )}
       {hasNiceToHave && (
@@ -570,7 +591,7 @@ export function RemainingWorkPanel({
         by Jira priority: low-priority work comes last.
         {work.countWaiting &&
           work.waitingToClose.tasks > 0 &&
-          ` ${plural(work.waitingToClose.tasks, "task")} waiting to be closed (⏸, ${days(work.waitingToClose.days)} d) ${work.waitingToClose.tasks === 1 ? "still counts" : "still count"} as work at ${work.waitingToClose.tasks === 1 ? "its" : "their"} whole estimate, as in the status.`}
+          ` ${plural(work.waitingToClose.tasks, "task")} past In Progress (⏸, ${days(work.waitingToClose.days)} d) ${work.waitingToClose.tasks === 1 ? "is" : "are"} planned too, at ${work.waitingToClose.tasks === 1 ? "its" : "their"} whole estimate, with whoever has ${work.waitingToClose.tasks === 1 ? "it" : "them"} in Jira.`}
         {leftOut.length > 0 && ` Left out: ${leftOut.join(" · ")}.`}
       </p>
       <Comparison rows={comparison} />

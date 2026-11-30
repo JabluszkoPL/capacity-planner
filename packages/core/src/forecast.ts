@@ -6,9 +6,13 @@
  * It is the baseline project re-run by the same scheduler, with these changes:
  *
  * - **Only To Do and In Progress.** Tasks Jira has finished are gone, and so
- *   are tasks waiting to be closed (in review or ready to deploy): nobody
- *   needs to pick them up. They are counted per specialization, because the
- *   tracker's status still counts them as work left until they are Done;
+ *   are tasks past In Progress (in review, in QA or retest, ready to deploy -
+ *   the same rule as the status's "count tasks past To Do and In Progress as
+ *   done", `isPastInProgress`): the developer has handed them on, so nobody
+ *   needs to pick them up as work. Work still in hand ("In Progress",
+ *   "Blocked", "On Hold") stays. They are counted per specialization, because
+ *   the tracker's status counts them as work left until they are Done unless
+ *   that box is ticked;
  *   `countWaiting: true` plans them too, at their whole estimate, to finish
  *   on the same work as the status. A task with no estimate — in the plan or
  *   in Jira — is only counted, unless `unestimatedDays` gives it one to be
@@ -63,7 +67,7 @@ import { includedTeams } from "./teams";
 import { runPlan, simulateSpan } from "./scheduling";
 import {
   autoTaskMap,
-  isAwaitingClose,
+  isPastInProgress,
   jiraIssueEstimate,
   jiraTasks,
   normPerson,
@@ -115,7 +119,8 @@ export interface ForecastItem extends Assignment {
   assignedBy: "jira" | "planner";
   /** False for a Jira task with no plan task, planned on Jira's estimate. */
   inPlan: boolean;
-  /** In review or ready to deploy, counted as work left (see options). */
+  /** Past In Progress (review, QA, ready to deploy), counted as work left
+   *  (see options). */
   waiting: boolean;
   /** Under a nice-to-have epic: planned only on request, never in the status
    *  (see `RemainingWorkOptions.includeNiceToHave`). */
@@ -135,7 +140,8 @@ export interface ForecastItem extends Assignment {
 
 export interface RemainingWorkOptions {
   /**
-   * Also plan tasks in review or ready to deploy as work still to do, at
+   * Also plan tasks past In Progress (in review, in QA or retest, ready to
+   * deploy; see `isPastInProgress`) as work still to do, at
    * their whole estimate, with their Jira assignee — as the tracker's status
    * counts them, since nothing earns until it is Done. Default false: only
    * To Do and In Progress are planned, as if the rest were closed today.
@@ -205,10 +211,15 @@ export interface RemainingWork {
   people: ForecastPerson[];
   /** When the last remaining task ends, or null with nothing planned. */
   finish: string | null;
-  /** Tasks in review or ready to deploy; planned only with `countWaiting`. */
+  /**
+   * Tasks past In Progress (in review, in QA or retest, ready to deploy; see
+   * `isPastInProgress`); planned only with `countWaiting`.
+   */
   waitingToClose: {
     tasks: number;
     days: number;
+    /** How many of them are in each Jira status, most first. */
+    statuses: { status: string; tasks: number }[];
     /** The same, per specialization (as the tasks name it). */
     bySpecialization: { specialization: string; tasks: number; days: number }[];
   };
@@ -295,8 +306,10 @@ interface TaskState {
 
 function taskState(issues: JiraIssue[], hoursPerDay: number): TaskState {
   const open = issues.filter((i) => i.statusCategory !== "done");
+  // Handed on is the status's rule too: past In Progress (review, QA,
+  // retest, ready to deploy) is no longer the developer's work in hand.
   const working = open.filter(
-    (i) => i.statusCategory === "indeterminate" && !isAwaitingClose(i),
+    (i) => i.statusCategory === "indeterminate" && !isPastInProgress(i),
   );
   const leftSec = open.reduce(
     (sum, i) => sum + Math.max(0, num(i.remainingEstimateSec)),
@@ -305,7 +318,7 @@ function taskState(issues: JiraIssue[], hoursPerDay: number): TaskState {
   const anyLeft = open.some((i) => i.remainingEstimateSec !== undefined);
   return {
     done: issues.length > 0 && open.length === 0,
-    awaiting: open.length > 0 && open.every(isAwaitingClose),
+    awaiting: open.length > 0 && open.every(isPastInProgress),
     inProgress: working.length > 0,
     open,
     jiraLeftDays: anyLeft ? leftSec / (hoursPerDay * 3600) : null,
@@ -470,6 +483,7 @@ export function remainingWork(
       : undefined;
 
   const waitingToClose = { tasks: 0, days: 0 };
+  const waitingStatuses = new Map<string, number>();
   const waitingBySpec = new Map<
     string,
     { specialization: string; tasks: number; days: number }
@@ -504,6 +518,8 @@ export function remainingWork(
     if (state.awaiting) {
       waitingToClose.tasks++;
       waitingToClose.days += Math.max(0, estimate);
+      const status = String(state.open[0]?.status ?? "");
+      waitingStatuses.set(status, (waitingStatuses.get(status) ?? 0) + 1);
       const spec = waitingBySpec.get(task.specialization) ?? {
         specialization: task.specialization,
         tasks: 0,
@@ -843,6 +859,9 @@ export function remainingWork(
     waitingToClose: {
       tasks: waitingToClose.tasks,
       days: round2(waitingToClose.days),
+      statuses: [...waitingStatuses]
+        .map(([status, tasks]) => ({ status, tasks }))
+        .sort((a, b) => b.tasks - a.tasks),
       bySpecialization: [...waitingBySpec.values()].map((w) => ({
         ...w,
         days: round2(w.days),

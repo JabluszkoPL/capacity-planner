@@ -125,7 +125,7 @@ describe("RemainingWorkPanel", () => {
       "Only tasks in To Do or In Progress are planned.",
     );
     expect(section).toHaveTextContent(
-      "Left out: 1 task in review or ready to deploy (1 d) · 1 task without an estimate (J-3).",
+      "Left out: 1 task past In Progress, 1 d (In Review 1) · 1 task without an estimate (J-3).",
     );
 
     // Each specialization together, under a heading of its own.
@@ -282,7 +282,7 @@ describe("RemainingWorkPanel", () => {
   it("puts the plan options beside the chart and the list under it", () => {
     renderPanel();
     const box = screen.getByRole("checkbox", {
-      name: "Also plan tasks in review or ready to deploy (as the status counts them)",
+      name: "Also plan tasks past In Progress (in review, QA, ready to deploy), at their whole estimate",
     });
     const zoom = screen.getByRole("group", { name: "Zoom" });
     expect(box.closest(".forecast-toolbar")).toBe(
@@ -299,7 +299,7 @@ describe("RemainingWorkPanel", () => {
     renderPanel();
     fireEvent.click(
       screen.getByRole("checkbox", {
-        name: "Also plan tasks in review or ready to deploy (as the status counts them)",
+        name: "Also plan tasks past In Progress (in review, QA, ready to deploy), at their whole estimate",
       }),
     );
     const section = screen.getByRole("region", {
@@ -309,7 +309,7 @@ describe("RemainingWorkPanel", () => {
       "3 estimated tasks still open (6 plan days)",
     );
     expect(section).toHaveTextContent(
-      "1 task waiting to be closed (⏸, 1 d) still counts as work at its whole estimate, as in the status.",
+      "1 task past In Progress (⏸, 1 d) is planned too, at its whole estimate, with whoever has it in Jira.",
     );
     expect(screen.getByRole("row", { name: /^Bo/ })).toHaveTextContent(
       "J-4 Task t4 waiting to be closed suggested",
@@ -348,8 +348,96 @@ describe("RemainingWorkPanel", () => {
     expect(dev).toHaveTextContent("2026-11-23");
     expect(dev).toHaveTextContent("2026-11-25");
     expect(dev).toHaveTextContent(
-      "−1 d: 1 task in review or ready to deploy isn't planned here",
+      "−1 d: 1 task past In Progress (in review, QA, ready to deploy) isn't planned here; the status counts it as work left until Done",
     );
     expect(dev).toHaveTextContent(/laid out task by task here/);
+  });
+
+  it("leaves QA and retest out as handed-on work, not work in progress", () => {
+    const children = TRACKER.snapshot!.epics[0].children!.map((i) =>
+      i.key === "J-2"
+        ? {
+            ...i,
+            status: "In QA",
+            statusCategory: "indeterminate" as const,
+            assignee: { accountId: "a-di", displayName: "Di" },
+          }
+        : i.key === "J-4"
+          ? { ...i, status: "Retest" }
+          : i,
+    );
+    const tracker: Tracker = {
+      ...TRACKER,
+      snapshot: {
+        ...TRACKER.snapshot!,
+        epics: [{ ...TRACKER.snapshot!.epics[0], children }],
+      },
+    };
+    render(
+      <RemainingWorkPanel
+        tracker={tracker}
+        project={PROJECT}
+        teams={TEAMS}
+        today="2026-11-19"
+      />,
+    );
+    const section = screen.getByRole("region", {
+      name: "Work left, by person",
+    });
+    expect(section).toHaveTextContent(
+      "Left out: 2 tasks past In Progress, 4 d (In QA 1, Retest 1)",
+    );
+    expect(screen.queryByTitle(/^J-2 /)).toBeNull();
+    expect(screen.getByRole("row", { name: /^Di/ })).not.toHaveTextContent(
+      "J-2",
+    );
+  });
+
+  it("explains the comparison when the status counts past In Progress as done", () => {
+    const status = {
+      bySpecialization: [
+        {
+          specialization: "dev",
+          kind: "behind",
+          plannedDays: 0,
+          earnedDays: 0,
+          totalDays: 6,
+          varianceDays: 0,
+          firstStart: null,
+          unbufferedEnd: null,
+          projectedFinish: "2026-11-25",
+          marginDays: 0,
+          bufferDays: 0,
+          unestimatedTasks: 0,
+        },
+      ],
+      deadlines: null,
+    } as unknown as TrackerStatus;
+    render(
+      <RemainingWorkPanel
+        tracker={TRACKER}
+        project={PROJECT}
+        teams={TEAMS}
+        today="2026-11-19"
+        status={status}
+        pastInProgressDone
+      />,
+    );
+    const table = () =>
+      screen.getByRole("table", { name: "Compared with the status above" });
+    // Both leave it out: nothing to explain about it.
+    expect(
+      within(table()).getByRole("row", { name: /^dev/ }),
+    ).not.toHaveTextContent("past In Progress");
+    fireEvent.click(
+      screen.getByRole("checkbox", {
+        name: "Also plan tasks past In Progress (in review, QA, ready to deploy), at their whole estimate",
+      }),
+    );
+    expect(
+      within(table()).getByRole("row", { name: /^dev/ }),
+    ).toHaveTextContent(
+      "+1 d: 1 task past In Progress (in review, QA, ready to deploy) is planned here; the status counts it as done",
+    );
   });
 });

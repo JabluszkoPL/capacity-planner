@@ -567,6 +567,9 @@ export function TrackerDetail() {
             teams={state.teams}
             today={today}
             status={status}
+            pastInProgressDone={
+              countPastInProgress && (pastInProgress?.tasks ?? 0) > 0
+            }
           />
         ))}
 

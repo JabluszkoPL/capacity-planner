@@ -131,6 +131,35 @@ describe("AutoSprintPlanner", () => {
     expect(screen.getByTitle(/Wallet/)).toBeInTheDocument();
   });
 
+  it("leaves out tasks past In Progress, as Work left does", () => {
+    const children = TRACKER.snapshot!.epics[0].children!.map((i) =>
+      i.key === "J-1"
+        ? {
+            ...i,
+            status: "In QA",
+            statusCategory: "indeterminate" as const,
+            assignee: { accountId: "a-qa", displayName: "Quinn" },
+          }
+        : i,
+    );
+    render(
+      <AutoSprintPlanner
+        tracker={{
+          ...TRACKER,
+          snapshot: {
+            ...TRACKER.snapshot!,
+            epics: [{ ...TRACKER.snapshot!.epics[0], children }],
+          },
+        }}
+        project={PROJECT}
+        teams={TEAMS}
+        today="2026-11-19"
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Plan sprints" }));
+    expect(screen.queryByTitle(/Wallet/)).toBeNull();
+  });
+
   it("can plan the tasks with no estimate too", () => {
     renderPlanner();
     fireEvent.click(

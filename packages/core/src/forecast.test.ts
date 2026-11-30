@@ -7,6 +7,7 @@ import type {
   Tracker,
 } from "./types";
 import { priorityRank, remainingWork } from "./forecast";
+import { isPastInProgress } from "./tracking";
 
 const H = 3600;
 const TODAY = "2026-11-19"; // Thursday
@@ -145,6 +146,7 @@ describe("remainingWork", () => {
     expect(work.waitingToClose).toEqual({
       tasks: 1,
       days: 2,
+      statuses: [{ status: "In Review", tasks: 1 }],
       bySpecialization: [{ specialization: "dev", tasks: 1, days: 2 }],
     });
     expect(work.unestimated).toBe(1);
@@ -573,6 +575,71 @@ describe("remainingWork", () => {
         estimateDays: 2,
         plannedDays: 2,
         assignedBy: "planner",
+      });
+    });
+
+    it("uses the status's past-In-Progress rule: QA and retest are handed on too", () => {
+      // A QA person holds both in Jira; neither is development work in hand.
+      const cy = { accountId: "acc-cy", displayName: "Cy" };
+      const children = CHILDREN.map((i) =>
+        i.key === "J-3"
+          ? {
+              ...i,
+              status: "In QA",
+              statusCategory: "indeterminate" as const,
+              assignee: cy,
+            }
+          : i.key === "J-5"
+            ? { ...i, status: "Retest", assignee: cy }
+            : i,
+      );
+      const w = remainingWork(tracker(children), PROJECT, TEAMS, TODAY)!;
+      expect(w.items.map((a) => a.taskId).sort()).toEqual(["t2", "t6"]);
+      expect(w.items.some((a) => a.memberName === "Cy" && a.inProgress)).toBe(
+        false,
+      );
+      expect(w.waitingToClose).toEqual({
+        tasks: 2,
+        days: 7,
+        statuses: [
+          { status: "In QA", tasks: 1 },
+          { status: "Retest", tasks: 1 },
+        ],
+        bySpecialization: [{ specialization: "dev", tasks: 2, days: 7 }],
+      });
+      // Every status the status panel counts as done is left out here.
+      for (const i of children.filter((c) => c.statusCategory !== "done")) {
+        const left = !w.items.some((a) => a.jiraKeys.includes(i.key));
+        if (isPastInProgress(i)) expect(left).toBe(true);
+      }
+      // Ticked, they are planned on whoever has them, not as work in progress.
+      const all = remainingWork(tracker(children), PROJECT, TEAMS, TODAY, {
+        countWaiting: true,
+      })!;
+      expect(all.items.find((a) => a.taskId === "t3")).toMatchObject({
+        memberName: "Cy",
+        waiting: true,
+        inProgress: false,
+      });
+    });
+
+    it("keeps On Hold as work in hand, as the status does", () => {
+      const children = CHILDREN.map((i) =>
+        i.key === "J-3"
+          ? {
+              ...i,
+              status: "On Hold",
+              statusCategory: "indeterminate" as const,
+              assignee: { accountId: "a", displayName: "Ana" },
+            }
+          : i,
+      );
+      expect(isPastInProgress(children[2])).toBe(false);
+      const w = remainingWork(tracker(children), PROJECT, TEAMS, TODAY)!;
+      expect(w.items.find((a) => a.taskId === "t3")).toMatchObject({
+        memberName: "Ana",
+        inProgress: true,
+        waiting: false,
       });
     });
 

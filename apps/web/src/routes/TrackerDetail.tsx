@@ -28,6 +28,7 @@ import {
 import { useConfirm } from "../components/ui/ConfirmDialog";
 import { useToast } from "../components/ui/Toast";
 import { DeadlinesPanel } from "../components/tracking/DeadlinesPanel";
+import { EpicProgressPanel } from "../components/tracking/EpicProgressPanel";
 import { EstimateUpdateModal } from "../components/tracking/EstimateUpdateModal";
 import { HistoryPanel } from "../components/tracking/HistoryPanel";
 import { JiraImportModal } from "../components/tracking/JiraImportModal";
@@ -473,6 +474,18 @@ export function TrackerDetail() {
                 ...specializations,
               ]}
               onChange={(next) => actions.setTrackerDeadlines(tracker.id, next)}
+            />
+          )}
+
+          {snapshot && (
+            <EpicProgressPanel
+              snapshot={snapshot}
+              baseUrl={tracker.baseUrl}
+              hoursPerDay={hoursPerDay}
+              untrackedEpics={tracker.untrackedEpics}
+              niceToHaveEpics={tracker.niceToHaveEpics}
+              taskTeams={taskTeams}
+              shownTeams={shownTeams}
             />
           )}
 

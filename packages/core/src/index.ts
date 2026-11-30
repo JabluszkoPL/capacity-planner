@@ -24,6 +24,7 @@ export * from "./merge";
 export * from "./xlsx";
 export * from "./planExcel";
 export * from "./tracking";
+export * from "./epicProgress";
 export * from "./sprintDraft";
 export * from "./forecast";
 export * from "./sprintForecast";

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import type {
   JiraIssue,
@@ -351,6 +351,65 @@ describe("RemainingWorkPanel", () => {
       "−1 d: 1 task past In Progress (in review, QA, ready to deploy) isn't planned here; the status counts it as work left until Done",
     );
     expect(dev).toHaveTextContent(/laid out task by task here/);
+  });
+
+  it("shares the no-estimate option with the status, and explains only a real gap", () => {
+    const status = (assumedEstimateDays?: number) =>
+      ({
+        bySpecialization: [
+          {
+            specialization: "dev",
+            kind: "behind",
+            plannedDays: 0,
+            earnedDays: 0,
+            totalDays: 6,
+            varianceDays: 0,
+            firstStart: null,
+            unbufferedEnd: null,
+            projectedFinish: "2026-11-25",
+            marginDays: 0,
+            bufferDays: 0,
+            unestimatedTasks: 1,
+          },
+        ],
+        deadlines: null,
+        assumedEstimateDays,
+      }) as unknown as TrackerStatus;
+    const onChange = vi.fn();
+    const option = {
+      checked: true,
+      days: 1,
+      onChange,
+      onDaysChange: () => {},
+    };
+    const panel = (s: TrackerStatus) => (
+      <RemainingWorkPanel
+        tracker={TRACKER}
+        project={PROJECT}
+        teams={TEAMS}
+        today="2026-11-19"
+        status={s}
+        unestimated={option}
+      />
+    );
+    const devRow = () =>
+      within(
+        screen.getByRole("table", { name: "Compared with the status above" }),
+      ).getByRole("row", { name: /^dev/ });
+    // Ticked here, not counted by the status: the gap is explained.
+    const { rerender } = render(panel(status()));
+    const box = screen.getByRole("checkbox", {
+      name: "Also plan tasks with no estimate, at",
+    });
+    expect(box).toBeChecked();
+    expect(devRow()).toHaveTextContent(
+      '+1 d: 1 task with no estimate is planned here at 1 d each; the status doesn\'t count it unless "Count tasks with no estimate" is ticked',
+    );
+    // Both count it: nothing to explain about it.
+    rerender(panel(status(1)));
+    expect(devRow()).not.toHaveTextContent("with no estimate");
+    fireEvent.click(box);
+    expect(onChange).toHaveBeenCalledWith(false);
   });
 
   it("leaves QA and retest out as handed-on work, not work in progress", () => {

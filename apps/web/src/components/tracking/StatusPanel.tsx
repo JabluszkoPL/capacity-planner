@@ -488,8 +488,10 @@ export function SpecDetails({
       {r.unestimatedTasks > 0 && (
         <span className="spec-detail muted">
           {r.unestimatedTasks} task
-          {r.unestimatedTasks === 1 ? "" : "s"} without an estimate — not
-          counted yet
+          {r.unestimatedTasks === 1 ? "" : "s"} without an estimate —{" "}
+          {status.assumedEstimateDays
+            ? `counted at ${days(status.assumedEstimateDays)} d each`
+            : "not counted yet"}
         </span>
       )}
     </>
@@ -826,6 +828,52 @@ function PastInProgressOption({
   );
 }
 
+/** Whether the status counts tasks with no estimate, and at how many days. */
+export interface UnestimatedOptionState {
+  checked: boolean;
+  days: number;
+  onChange: (checked: boolean) => void;
+  onDaysChange: (days: number) => void;
+}
+
+/**
+ * Count tasks with no estimate at N days each. Shared with Work left's "Also
+ * plan tasks with no estimate", so the two views always agree.
+ */
+export function UnestimatedOption({
+  option,
+  className = "status-option",
+}: {
+  option: UnestimatedOptionState;
+  className?: string;
+}) {
+  return (
+    <span className={className}>
+      <label className="forecast-option-inline">
+        <input
+          type="checkbox"
+          checked={option.checked}
+          onChange={(e) => option.onChange(e.target.checked)}
+        />{" "}
+        Count tasks with no estimate at
+      </label>{" "}
+      <input
+        type="number"
+        className="forecast-days-input"
+        aria-label="Days to count each task with no estimate at"
+        min={0.5}
+        step={0.5}
+        value={option.days}
+        onChange={(e) => {
+          const v = Number(e.target.value);
+          if (Number.isFinite(v) && v > 0) option.onDaysChange(v);
+        }}
+      />{" "}
+      d each
+    </span>
+  );
+}
+
 function Fact({ label, value }: { label: string; value: string }) {
   return (
     <div className="fact">
@@ -853,6 +901,11 @@ interface StatusPanelProps {
    * read as done. Absent when there are none, and the box is not shown.
    */
   pastInProgress?: { checked: boolean; onChange: (checked: boolean) => void };
+  /**
+   * Whether tasks with no estimate count at N days each. Shown only while
+   * some specialization has one (or the box is ticked).
+   */
+  unestimated?: UnestimatedOptionState;
 }
 
 export function StatusPanel({
@@ -862,7 +915,18 @@ export function StatusPanel({
   onOpenProject,
   awaitingClose,
   pastInProgress,
+  unestimated,
 }: StatusPanelProps) {
+  const showUnestimated =
+    unestimated &&
+    (unestimated.checked ||
+      status.bySpecialization.some((r) => r.unestimatedTasks > 0));
+  const options = (pastInProgress || showUnestimated) && (
+    <>
+      {pastInProgress && <PastInProgressOption option={pastInProgress} />}
+      {showUnestimated && <UnestimatedOption option={unestimated} />}
+    </>
+  );
   const label = statusLabel(status);
   const badge = statusBadge(status);
   const comparable = status.kind !== "no-baseline";
@@ -900,9 +964,7 @@ export function StatusPanel({
       </div>
 
       {status.teamScope && <TeamScopeNote scope={status.teamScope} />}
-      {pastInProgress && !specTabs && (
-        <PastInProgressOption option={pastInProgress} />
-      )}
+      {!specTabs && options}
 
       {suspiciousLead(status) && (
         <Callout tone="warning">
@@ -1056,9 +1118,7 @@ export function StatusPanel({
           rows={endPhaseLast(status.bySpecialization)}
           status={status}
           awaitingClose={awaitingClose}
-          option={
-            pastInProgress && <PastInProgressOption option={pastInProgress} />
-          }
+          option={options}
         />
       )}
 

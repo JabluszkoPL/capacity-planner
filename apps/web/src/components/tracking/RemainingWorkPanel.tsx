@@ -10,7 +10,7 @@ import {
   type RemainingWork,
 } from "@planner/core";
 import { ForecastTimeline } from "./ForecastTimeline";
-import { days } from "./StatusPanel";
+import { days, type UnestimatedOptionState } from "./StatusPanel";
 import "../schedule/schedule.css";
 
 interface RemainingWorkPanelProps {
@@ -25,6 +25,11 @@ interface RemainingWorkPanelProps {
    * box on the Overview), so the comparison explains the difference right.
    */
   pastInProgressDone?: boolean;
+  /**
+   * The no-estimate option shared with the status, so both count those
+   * tasks the same way. Without it the panel keeps its own.
+   */
+  unestimated?: UnestimatedOptionState;
 }
 
 /** What "past In Progress" covers, said the same way everywhere here. */
@@ -240,6 +245,17 @@ export function compareWithStatus(
           `+${days(fromJira)} d on Jira's estimate for tasks the plan hasn't estimated, which the status doesn't count yet`,
         );
       }
+      // Plan tasks with no estimate, at an assumed one: a difference only
+      // when one side counts them and the other doesn't.
+      const assumedHere = mustDo.filter(
+        (a) => a.inPlan && a.estimateFrom === "assumed",
+      );
+      const assumedDays = sum(assumedHere, (a) => a.estimateDays);
+      if (assumedDays > 0.05 && !status.assumedEstimateDays) {
+        reasons.push(
+          `+${days(assumedDays)} d: ${plural(assumedHere.length, "task")} with no estimate ${assumedHere.length === 1 ? "is" : "are"} planned here at ${days(assumedHere[0].estimateDays)} d each; the status doesn't count ${assumedHere.length === 1 ? "it" : "them"} unless "Count tasks with no estimate" is ticked`,
+        );
+      }
       if (shorter > 0.05) {
         reasons.push(
           `−${days(shorter)} d: Jira says less is left of work in progress, where the status counts its whole estimate until it is Done`,
@@ -335,6 +351,7 @@ export function RemainingWorkPanel({
   today,
   status,
   pastInProgressDone = false,
+  unestimated,
 }: RemainingWorkPanelProps) {
   // Only To Do and In Progress by default: nobody needs to pick up work
   // handed on to review or QA. Ticking the box plans it too.
@@ -346,8 +363,12 @@ export function RemainingWorkPanel({
   // Left out by default, since nobody has said how long they take; ticking
   // the box plans each at the days typed beside it, to see roughly where
   // they land.
-  const [assumeEstimate, setAssumeEstimate] = useState(false);
-  const [assumedDays, setAssumedDays] = useState(1);
+  const [ownAssume, setOwnAssume] = useState(false);
+  const [ownDays, setOwnDays] = useState(1);
+  const assumeEstimate = unestimated ? unestimated.checked : ownAssume;
+  const setAssumeEstimate = unestimated ? unestimated.onChange : setOwnAssume;
+  const assumedDays = unestimated ? unestimated.days : ownDays;
+  const setAssumedDays = unestimated ? unestimated.onDaysChange : setOwnDays;
   const unestimatedDays =
     assumeEstimate && assumedDays > 0 ? assumedDays : undefined;
   const work = useMemo(

@@ -1464,6 +1464,70 @@ describe("status by specialization", () => {
         TODAY,
       );
       expect(row(s, "qa").unestimatedTasks).toBe(1);
+      // Counted at 3 d, it is end-phase work the QA schedule has to fit in.
+      const counted = trackerStatus(
+        { ...taskTracker([], project), deadlines: QA_WINDOW },
+        project,
+        TEAMS,
+        TODAY,
+        { unestimatedDays: 3 },
+      );
+      expect(row(counted, "qa").phase!.remainingDays).toBe(
+        row(s, "qa").phase!.remainingDays + 3,
+      );
+      expect(row(counted, "qa").unestimatedTasks).toBe(1);
+    });
+
+    it("can count tasks with no estimate at N days each, as added work", () => {
+      const project = fixtureProject();
+      project.epics[0].tasks.push(
+        // Open, with no estimate, one skipped for it: both counted at N.
+        {
+          id: "a5",
+          name: "A5",
+          estimateDays: 0,
+          specialization: "dev",
+          excluded: false,
+        },
+        {
+          id: "a6",
+          name: "A6",
+          estimateDays: 0,
+          specialization: "dev",
+          excluded: true,
+        },
+        // Done in Jira with no estimate: past estimating, stays at none.
+        {
+          id: "a7",
+          name: "A7",
+          estimateDays: 0,
+          specialization: "dev",
+          excluded: true,
+        },
+      );
+      const tracker = taskTracker(["a1", "a2", "a3", "a7"], project);
+      const off = trackerStatus(tracker, project, TEAMS, TODAY);
+      const on = trackerStatus(tracker, project, TEAMS, TODAY, {
+        unestimatedDays: 2,
+      });
+      expect(off.assumedEstimateDays).toBeUndefined();
+      expect(row(off, "dev").unestimatedTasks).toBe(2);
+      expect(on.assumedEstimateDays).toBe(2);
+      // Still listed as without an estimate, now counted at 2 d each.
+      expect(row(on, "dev").unestimatedTasks).toBe(2);
+      expect(row(on, "dev").totalDays).toBe(row(off, "dev").totalDays + 4);
+      expect(on.planRemainingDays).toBe(off.planRemainingDays + 4);
+      // More work on the same promise: it finishes later, the promise stays.
+      expect(on.bufferedEnd).toBe(off.bufferedEnd);
+      expect(on.projectedFinish! > off.projectedFinish!).toBe(true);
+      expect(on.bufferUsedDays).toBeGreaterThanOrEqual(off.bufferUsedDays);
+      // Nothing to count: the reading is the same as without the option.
+      const none = fixtureProject();
+      expect(
+        trackerStatus(taskTracker(["a1"], none), none, TEAMS, TODAY, {
+          unestimatedDays: 2,
+        }),
+      ).toEqual(trackerStatus(taskTracker(["a1"], none), none, TEAMS, TODAY));
     });
   });
 

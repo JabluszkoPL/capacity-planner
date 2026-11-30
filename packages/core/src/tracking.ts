@@ -965,7 +965,9 @@ export interface SpecializationStatus {
     finish?: string;
   };
   /** Tasks of this specialization with no estimate yet (0 days), leaving out
-   *  those already done in Jira. */
+   *  those already done in Jira. With `TrackerStatusOptions.unestimatedDays`
+   *  they are counted at that many days each (see
+   *  `TrackerStatus.assumedEstimateDays`), and still listed here. */
   unestimatedTasks: number;
   /**
    * True when custom dates re-time it but its own people cannot keep the even
@@ -1091,8 +1093,25 @@ export function resolveDeadlines(
 }
 
 /** Everything the tracking panel shows, computed for one day. */
+/** How to read a tracker; every option is off by default. */
+export interface TrackerStatusOptions {
+  /**
+   * Count each open task with no estimate (in the plan or, for added scope,
+   * in Jira) at this many plan days, as Work left's "Also plan tasks with no
+   * estimate" does. Like added scope, they are work on top of the baseline:
+   * the promise stays as planned, and the days they add use up buffer.
+   * Tasks done in Jira are past estimating and stay at none.
+   */
+  unestimatedDays?: number;
+}
+
 export interface TrackerStatus {
   kind: "no-baseline" | "ahead" | "on-plan" | "using-buffer" | "over-buffer";
+  /**
+   * Days each task with no estimate was counted at
+   * (`TrackerStatusOptions.unestimatedDays`), or absent when none was.
+   */
+  assumedEstimateDays?: number;
   /** Only set for `no-baseline`: what is missing, in words. */
   reason?: string;
   /** The day this reading is for (the `today` argument). */
@@ -1273,14 +1292,59 @@ export function trackerStatus(
   project: Project | undefined,
   teams: Team[],
   today: string,
+  options: TrackerStatusOptions = {},
 ): TrackerStatus {
   // The status is about what the plan must deliver.
   tracker = mustDoTracker(tracker);
   const scoped = project ? teamScope(tracker, project, teams) : null;
-  if (!scoped) return readStatus(tracker, project, teams, today);
-  const status = readStatus(scoped.tracker, scoped.project, teams, today);
+  if (!scoped) return readStatus(tracker, project, teams, today, options);
+  const status = readStatus(
+    scoped.tracker,
+    scoped.project,
+    teams,
+    today,
+    options,
+  );
   status.teamScope = scoped.info;
   return status;
+}
+
+/**
+ * The project with every open task that has no estimate given `days` plan
+ * days, and the ids of those tasks. "Open" is the status's own reading of a
+ * task: not every Jira issue mapped to it is done. A task with no Jira issue
+ * at all is open too, as the status already counts it as still to estimate.
+ */
+export function withAssumedEstimates(
+  project: Project,
+  snapshot: JiraSnapshot,
+  taskMap: Tracker["taskMap"],
+  days: number,
+): { project: Project; assumed: Set<ID> } {
+  const assumed = new Set<ID>();
+  if (!(days > 0)) return { project, assumed };
+  const map = autoTaskMap(project, snapshot, taskMap);
+  const finished = new Map<ID, boolean>();
+  for (const issue of jiraTasks(snapshot)) {
+    const id = map[issue.key];
+    if (typeof id !== "string") continue;
+    finished.set(
+      id,
+      (finished.get(id) ?? true) && issue.statusCategory === "done",
+    );
+  }
+  const epics = project.epics.map((epic) => {
+    let changed = false;
+    const tasks = epic.tasks.map((t) => {
+      if (num(t.estimateDays) > 0 || finished.get(t.id)) return t;
+      assumed.add(t.id);
+      changed = true;
+      return { ...t, estimateDays: days, excluded: false };
+    });
+    return changed ? { ...epic, tasks } : epic;
+  });
+  if (assumed.size === 0) return { project, assumed };
+  return { project: { ...project, epics }, assumed };
 }
 
 /** {@link trackerStatus} for the work as given, with no team selection. */
@@ -1289,6 +1353,7 @@ function readStatus(
   project: Project | undefined,
   teams: Team[],
   today: string,
+  options: TrackerStatusOptions = {},
 ): TrackerStatus {
   const hoursPerDayRaw = num(tracker.hoursPerDay);
   const hoursPerDay =
@@ -1337,11 +1402,21 @@ function readStatus(
     tracked.addedScope,
     tracker.hoursPerDay,
   );
+  // Tasks with no estimate, at the days asked for: more work on top of the
+  // baseline, exactly like added scope.
+  const assumedDays = num(options.unestimatedDays);
+  const withAssumed = withAssumedEstimates(
+    withScope.project,
+    snapshot,
+    withScope.taskMap,
+    assumedDays,
+  );
   const base =
-    withScope.project === project
+    withAssumed.project === project
       ? promised
-      : baselinePlans(withScope.project, teams);
-  project = withScope.project;
+      : baselinePlans(withAssumed.project, teams);
+  project = withAssumed.project;
+  if (withAssumed.assumed.size > 0) status.assumedEstimateDays = assumedDays;
   status.effortBufferDays = promised.effortBufferDays;
   status.roundingBufferDays = round2(num(base.buffered.roundingBufferDays));
   status.bufferedEnd = promised.bufferedEnd;
@@ -1489,6 +1564,7 @@ function readStatus(
       deadlines,
       today,
       devWindow,
+      withAssumed.assumed,
     );
     const critical = criticalSpecialization(status.bySpecialization);
     if (critical) {
@@ -1904,6 +1980,8 @@ export function awaitingCloseWhatIf(
   project: Project | undefined,
   teams: Team[],
   today: string,
+  /** Read the same way as the status it is set beside. */
+  options: TrackerStatusOptions = {},
 ): AwaitingCloseWhatIf | null {
   if (!project || !tracker.snapshot) return null;
   tracker = mustDoTracker(tracker);
@@ -1981,6 +2059,7 @@ export function awaitingCloseWhatIf(
     project,
     teams,
     today,
+    options,
   );
   const statuses = [...byStatus].map(([status, e]) => ({
     status,
@@ -2233,6 +2312,9 @@ function specializationBreakdown(
   today: string,
   /** The re-timed development window, when custom dates set one. */
   devWindow: TrackerStatus["window"] = null,
+  /** Tasks with no estimate counted at an assumed one: still listed as
+   *  without an estimate. */
+  assumed: ReadonlySet<ID> = new Set(),
 ): SpecializationStatus[] {
   const specOf = new Map<ID, string>();
   const specs = projectSpecializations(project);
@@ -2251,7 +2333,10 @@ function specializationBreakdown(
   for (const epic of project.epics) {
     for (const t of epic.tasks) {
       specOf.set(t.id, t.specialization);
-      if (num(t.estimateDays) <= 0 && !finished.get(t.id)) {
+      if (
+        (num(t.estimateDays) <= 0 || assumed.has(t.id)) &&
+        !finished.get(t.id)
+      ) {
         unestimated.set(
           t.specialization,
           (unestimated.get(t.specialization) ?? 0) + 1,

@@ -127,6 +127,74 @@ describe("StatusPanel", () => {
     expect(onChange).toHaveBeenCalledWith(true);
   });
 
+  it("offers to count tasks with no estimate at N days, and says so per row", () => {
+    const row = (
+      specialization: string,
+      unestimatedTasks: number,
+    ): SpecializationStatus => ({
+      specialization,
+      kind: "behind",
+      plannedDays: 10,
+      earnedDays: 8,
+      totalDays: 20,
+      varianceDays: -2,
+      firstStart: "2026-09-07",
+      unbufferedEnd: "2026-11-27",
+      projectedFinish: "2026-12-01",
+      marginDays: 2,
+      bufferDays: 4,
+      unestimatedTasks,
+    });
+    const rows = [row("Client", 2), row("Backend", 0)];
+    const onChange = vi.fn();
+    const onDaysChange = vi.fn();
+    const option = { checked: false, days: 1, onChange, onDaysChange };
+    const { rerender } = render(
+      <StatusPanel status={status({ bySpecialization: rows })} />,
+    );
+    expect(screen.queryByRole("checkbox", { name: /no estimate/ })).toBeNull();
+    rerender(
+      <StatusPanel
+        status={status({ bySpecialization: rows })}
+        unestimated={option}
+      />,
+    );
+    expect(
+      screen.getByText("2 tasks without an estimate — not counted yet"),
+    ).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole("checkbox", {
+        name: "Count tasks with no estimate at",
+      }),
+    );
+    expect(onChange).toHaveBeenCalledWith(true);
+    fireEvent.change(
+      screen.getByRole("spinbutton", {
+        name: "Days to count each task with no estimate at",
+      }),
+      { target: { value: "2" } },
+    );
+    expect(onDaysChange).toHaveBeenCalledWith(2);
+
+    rerender(
+      <StatusPanel
+        status={status({ bySpecialization: rows, assumedEstimateDays: 1 })}
+        unestimated={{ ...option, checked: true }}
+      />,
+    );
+    expect(
+      screen.getByText("2 tasks without an estimate — counted at 1 d each"),
+    ).toBeInTheDocument();
+    // Nothing without an estimate: no option to offer.
+    rerender(
+      <StatusPanel
+        status={status({ bySpecialization: [row("Client", 0), row("QA", 0)] })}
+        unestimated={option}
+      />,
+    );
+    expect(screen.queryByRole("checkbox", { name: /no estimate/ })).toBeNull();
+  });
+
   it("explains what is missing instead of showing plan numbers", () => {
     render(
       <StatusPanel

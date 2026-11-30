@@ -288,7 +288,8 @@ project. With QA ticked:
   **late for the end date**. If QA must start before the end of development,
   the row says so.
 - **Tasks without an estimate** are counted on each row ("3 tasks without an
-  estimate — not counted yet"). A specialization with none estimated at all
+  estimate — not counted yet"). Tick **Count tasks with no estimate at [N] d
+  each** to count them (see below); the row then says "counted at N d each". A specialization with none estimated at all
   reads **No estimates yet** rather than a misleading number.
 
 ## Reading the status
@@ -397,6 +398,18 @@ done: in review, QA, testing, ready to deploy. Status, buffer and the
 specialization rows all follow it. It is a view, not a setting: it starts
 unticked each time, and refresh history samples never use it.
 
+To see whether tasks nobody has estimated push the work out of time, tick
+**Count tasks with no estimate at [N] d each** (1 by default) beside it. Every
+open task with no estimate (a plan task, or added scope with no estimate in
+Jira) then counts as N plan days in everything the status works out: plan
+remaining, buffer used, projected finish, the people check, the specialization
+rows, their timeline and the QA end-phase schedule. Like added scope, they are
+work on top of the plan: the promised finish stays as planned. Tasks already
+done in Jira are left at none. It is the same option as **Work left, by
+person**'s "Also plan tasks with no estimate", so ticking either ticks both and
+the two always count those tasks alike. It is a view too: off each time, never
+used by refresh history samples.
+
 Every count of days here is in **team working days**, not calendar weekdays.
 Weekends don't count. A day when everyone on the project is off (a Christmas
 break entered as days off) counts as nothing, and a day when half the people are
@@ -492,7 +505,9 @@ but the **Left out** line names it by key, a warning beside the timeline says
 the work may take longer than shown, and one in progress shows in its
 assignee's **Now** column. To see roughly where those tasks would land, tick
 **Also plan tasks with no estimate** and set how many days each should count
-as (1 by default). They are then planned like the rest, with a dotted outline
+as (1 by default). It is shared with the status's **Count tasks with no
+estimate**, so both read those tasks the same way, and **Compared with the
+status above** lists them only when the two differ. They are then planned like the rest, with a dotted outline
 in the timeline. The option is always there; it says "(none right now)" when
 every open task has an estimate.
 

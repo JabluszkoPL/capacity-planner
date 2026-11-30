@@ -83,12 +83,32 @@ export function TrackerDetail() {
   const readTracker =
     countPastInProgress && pastInProgress ? pastInProgress.tracker : tracker;
 
+  // Also a view, shared by the status and Work left so both count tasks with
+  // no estimate the same way: at N days each when ticked.
+  const [countUnestimated, setCountUnestimated] = useState(false);
+  const [unestimatedDays, setUnestimatedDays] = useState(1);
+  const unestimatedOption = {
+    checked: countUnestimated,
+    days: unestimatedDays,
+    onChange: setCountUnestimated,
+    onDaysChange: setUnestimatedDays,
+  };
+
   const status = useMemo(
     () =>
       readTracker
-        ? trackerStatus(readTracker, project, state.teams, today)
+        ? trackerStatus(readTracker, project, state.teams, today, {
+            unestimatedDays: countUnestimated ? unestimatedDays : undefined,
+          })
         : undefined,
-    [readTracker, project, state.teams, today],
+    [
+      readTracker,
+      project,
+      state.teams,
+      today,
+      countUnestimated,
+      unestimatedDays,
+    ],
   );
 
   // The project's teams, and which Jira task is whose, for reading one team
@@ -120,9 +140,18 @@ export function TrackerDetail() {
   const awaitingClose = useMemo(
     () =>
       readTracker
-        ? awaitingCloseWhatIf(readTracker, project, state.teams, today)
+        ? awaitingCloseWhatIf(readTracker, project, state.teams, today, {
+            unestimatedDays: countUnestimated ? unestimatedDays : undefined,
+          })
         : null,
-    [readTracker, project, state.teams, today],
+    [
+      readTracker,
+      project,
+      state.teams,
+      today,
+      countUnestimated,
+      unestimatedDays,
+    ],
   );
 
   const planCheck = useMemo(() => {
@@ -440,6 +469,7 @@ export function TrackerDetail() {
                     }
                   : undefined
               }
+              unestimated={unestimatedOption}
               planStale={
                 planCheck && status.kind !== "no-baseline"
                   ? planCheck
@@ -570,6 +600,7 @@ export function TrackerDetail() {
             pastInProgressDone={
               countPastInProgress && (pastInProgress?.tasks ?? 0) > 0
             }
+            unestimated={unestimatedOption}
           />
         ))}
 

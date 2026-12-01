@@ -15,7 +15,7 @@ import {
   epicTracking,
   jiraTaskTeams,
   jiraTasks,
-  trackerStatus,
+  laidOutStatus,
   trackerTeams,
   type AppState,
   type ID,
@@ -198,7 +198,7 @@ function trackerIssues(ctx: ToolContext, tracker: Tracker): IssueRow[] {
 }
 
 function statusOf(ctx: ToolContext, tracker: Tracker) {
-  return trackerStatus(
+  return laidOutStatus(
     tracker,
     projectOf(ctx.state, tracker),
     ctx.state.teams,

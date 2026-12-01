@@ -6,8 +6,18 @@ import type {
   Team,
   Tracker,
 } from "./types";
-import { priorityRank, remainingWork } from "./forecast";
-import { isPastInProgress } from "./tracking";
+import {
+  laidOutFinishes,
+  laidOutStatus,
+  priorityRank,
+  remainingWork,
+  type RemainingWork,
+} from "./forecast";
+import {
+  isPastInProgress,
+  trackerStatus,
+  type TrackerStatus,
+} from "./tracking";
 
 const H = 3600;
 const TODAY = "2026-11-19"; // Thursday
@@ -782,6 +792,191 @@ describe("remainingWork", () => {
       ["Ana", "2026-11-30"],
       ["Bo Lind", "2026-11-20"],
       ["Cy", "2026-11-24"],
+    ]);
+  });
+});
+
+describe("laidOutStatus: the status never finishes before Work left", () => {
+  // Three developers. Six tasks are done; the four left (2 d each) are all
+  // with Ana in Jira, so Bo and Cy have nothing to do. Shared evenly the
+  // 8 days left take under three days; laid out task by task, Ana needs
+  // eight, one after another.
+  const DEVS: Team[] = [
+    {
+      id: "client",
+      name: "Client",
+      members: [
+        { id: "ana", name: "Ana", specialization: "Client" },
+        { id: "bo", name: "Bo", specialization: "Client" },
+        { id: "cy", name: "Cy", specialization: "Client" },
+      ],
+      offDays: {},
+    },
+  ];
+  const clientTask = (id: string, estimateDays: number) => ({
+    id,
+    name: id.toUpperCase(),
+    estimateDays,
+    specialization: "Client",
+    excluded: false,
+  });
+  const project: Project = {
+    id: "p1",
+    name: "Slots",
+    startDate: "2026-11-02",
+    plan: null,
+    planViewMode: "person",
+    buffer: 20,
+    epics: [
+      {
+        id: "e1",
+        name: "Lobby",
+        tasks: [
+          ...["d1", "d2", "d3", "d4", "d5", "d6"].map((id) =>
+            clientTask(id, 3),
+          ),
+          ...["t1", "t2", "t3", "t4"].map((id) => clientTask(id, 2)),
+        ],
+      },
+    ],
+  };
+  const ana = { accountId: "acc-ana", displayName: "Ana" };
+  const done = ["d1", "d2", "d3", "d4", "d5", "d6"].map((id) =>
+    issue(`J-${id}`, "done", "Done"),
+  );
+  const anaHolds = [
+    issue("J-t1", "indeterminate", "In Progress", {
+      assignee: ana,
+      remainingEstimateSec: 16 * H,
+    }),
+    ...["t2", "t3", "t4"].map((id) =>
+      issue(`J-${id}`, "new", "To Do", { assignee: ana }),
+    ),
+  ];
+  const slotsTracker = (children: JiraIssue[]): Tracker => {
+    const base = tracker(children);
+    const taskMap: Record<string, string> = {};
+    for (const id of [
+      "d1",
+      "d2",
+      "d3",
+      "d4",
+      "d5",
+      "d6",
+      "t1",
+      "t2",
+      "t3",
+      "t4",
+    ])
+      taskMap[`J-${id}`] = id;
+    return {
+      ...base,
+      taskMap,
+      // The end of development: Friday of next week.
+      deadlines: { devEndDate: "2026-11-27" },
+    };
+  };
+  const client = (s: TrackerStatus) =>
+    s.bySpecialization.find((r) => r.specialization === "Client")!;
+
+  it("holds one person's queue of tasks to its real finish", () => {
+    const t = slotsTracker([...done, ...anaHolds]);
+    const plain = trackerStatus(t, project, DEVS, TODAY);
+    const even = client(plain);
+    // Counted in plan days, the work left fits with days to spare.
+    expect(even.projectedFinish! < "2026-11-27").toBe(true);
+    expect(even.marginDays!).toBeGreaterThan(0);
+
+    const work = remainingWork(t, project, DEVS, TODAY)!;
+    expect(work.people.find((p) => p.name === "Ana")!.finish).toBe(
+      "2026-11-30",
+    );
+    expect(work.people.find((p) => p.name === "Bo")!.finish).toBeNull();
+
+    const s = laidOutStatus(t, project, DEVS, TODAY);
+    const row = client(s);
+    expect(row.projectedFinish).toBe("2026-11-30");
+    expect(row.marginDays).toBe(-1);
+    expect(row.kind).toBe("late");
+    expect(row.marginDays).toBe(row.bufferDays! + row.varianceDays);
+    // The reading it replaced stays, to show beside it.
+    expect(row.laidOut).toEqual({
+      finish: "2026-11-30",
+      people: ["Ana"],
+      evenSplit: {
+        projectedFinish: even.projectedFinish,
+        marginDays: even.marginDays,
+        varianceDays: even.varianceDays,
+      },
+    });
+    // And the headline is that row's.
+    expect(s.critical).toBe("Client");
+    expect(s.projectedFinish).toBe("2026-11-30");
+    expect(s.marginDays).toBe(-1);
+    expect(s.overrunDays).toBe(1);
+    expect(s.kind).toBe("over-buffer");
+  });
+
+  it("counts a bug nobody has picked up, not in the plan", () => {
+    const bug = issue("J-bug", "new", "To Do", {
+      issueType: "Bug",
+      summary: "[Client] Slot freezes after purchase",
+      originalEstimateSec: 9 * 8 * H,
+    });
+    const t = slotsTracker([...done, ...anaHolds, bug]);
+    const work = remainingWork(t, project, DEVS, TODAY)!;
+    const item = work.items.find((a) => a.jiraKeys.includes("J-bug"))!;
+    expect(item.inPlan).toBe(false);
+    expect(item.assignedBy).toBe("planner");
+    const row = client(laidOutStatus(t, project, DEVS, TODAY));
+    // Nine days for whoever is free, from today: later than Ana's queue.
+    expect(row.projectedFinish).toBe("2026-12-01");
+    expect(row.laidOut!.people).toEqual([
+      work.people.find((p) => p.memberId === item.memberId)!.name,
+    ]);
+    expect(row.laidOut!.people).not.toContain("Ana");
+  });
+
+  it("changes nothing when the work is spread out and fits", () => {
+    // The same four tasks, nobody holding them: one each for Ana, Bo and
+    // Cy, and the fourth for whoever is free first.
+    const open = ["t1", "t2", "t3", "t4"].map((id) =>
+      issue(`J-${id}`, "new", "To Do"),
+    );
+    const t = slotsTracker([...done, ...open]);
+    const plain = trackerStatus(t, project, DEVS, TODAY);
+    const work = remainingWork(t, project, DEVS, TODAY)!;
+    expect(work.finish! <= client(plain).projectedFinish!).toBe(true);
+    const s = laidOutStatus(t, project, DEVS, TODAY);
+    expect(client(s).laidOut).toBeUndefined();
+    expect(s).toEqual(plain);
+  });
+
+  it("names everyone whose last task ends that day, and leaves out nice-to-have", () => {
+    const item = (memberId: string, specialization: string, end: string) =>
+      ({
+        memberId,
+        specialization,
+        end,
+        niceToHave: false,
+      }) as unknown as RemainingWork["items"][number];
+    const work = {
+      people: [
+        { memberId: "ana", name: "Ana" },
+        { memberId: "bo", name: "Bo" },
+        { memberId: "cy", name: "Cy" },
+      ],
+      items: [
+        item("ana", "Client", "2026-11-30"),
+        item("bo", "client ", "2026-11-30"),
+        item("cy", "Client", "2026-11-25"),
+        { ...item("cy", "Client", "2026-12-20"), niceToHave: true },
+        item("cy", "Backend", "2026-11-26"),
+      ],
+    } as unknown as RemainingWork;
+    expect(laidOutFinishes(work)).toEqual([
+      { specialization: "Client", finish: "2026-11-30", people: ["Ana", "Bo"] },
+      { specialization: "Backend", finish: "2026-11-26", people: ["Cy"] },
     ]);
   });
 });

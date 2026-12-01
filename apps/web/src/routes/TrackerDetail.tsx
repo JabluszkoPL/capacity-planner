@@ -10,6 +10,8 @@ import {
   trackerSpecializations,
   baselinePlans,
   todayISO,
+  laidOutFinishes,
+  remainingWork,
   trackerStatus,
 } from "@planner/core";
 import { estimateUpdates, secondsToDays, trackerMapping } from "@planner/jira";
@@ -94,11 +96,29 @@ export function TrackerDetail() {
     onDaysChange: setUnestimatedDays,
   };
 
+  // When Work left (as its view shows it by default) has each
+  // specialization's last task done: the status never reads earlier.
+  const laidOut = useMemo(() => {
+    if (!readTracker || !project) return undefined;
+    const work = remainingWork(readTracker, project, state.teams, today, {
+      unestimatedDays: countUnestimated ? unestimatedDays : undefined,
+    });
+    return work ? laidOutFinishes(work) : undefined;
+  }, [
+    readTracker,
+    project,
+    state.teams,
+    today,
+    countUnestimated,
+    unestimatedDays,
+  ]);
+
   const status = useMemo(
     () =>
       readTracker
         ? trackerStatus(readTracker, project, state.teams, today, {
             unestimatedDays: countUnestimated ? unestimatedDays : undefined,
+            laidOut,
           })
         : undefined,
     [
@@ -108,6 +128,7 @@ export function TrackerDetail() {
       today,
       countUnestimated,
       unestimatedDays,
+      laidOut,
     ],
   );
 
@@ -142,6 +163,9 @@ export function TrackerDetail() {
       readTracker
         ? awaitingCloseWhatIf(readTracker, project, state.teams, today, {
             unestimatedDays: countUnestimated ? unestimatedDays : undefined,
+            // Work left doesn't lay out tasks past In Progress, so closing
+            // them leaves it as it is.
+            laidOut,
           })
         : null,
     [
@@ -151,6 +175,7 @@ export function TrackerDetail() {
       today,
       countUnestimated,
       unestimatedDays,
+      laidOut,
     ],
   );
 

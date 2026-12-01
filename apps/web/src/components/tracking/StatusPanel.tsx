@@ -107,6 +107,50 @@ function endDateLine(s: TrackerStatus): string | undefined {
   return `${label} ${date} · projected ${plural(-margin, "day")} late (${s.projectedFinish})`;
 }
 
+/** The row that sets the headline, when Work left moved its finish later. */
+export function laidOutCritical(s: TrackerStatus): SpecializationStatus | null {
+  const r = s.bySpecialization.find((r) => r.specialization === s.critical);
+  return r?.laidOut ? r : null;
+}
+
+/** "2 days to spare", "on time" or "3 days late", from a margin. */
+function marginWords(margin: number): string {
+  if (margin >= 0.5) return `${plural(margin, "day")} to spare`;
+  if (margin > -0.5) return "on time";
+  return `${plural(-margin, "day")} late`;
+}
+
+/** What the reading Work left replaced was based on, in words. */
+function evenSplitName(r: SpecializationStatus): string {
+  return r.peopleLate
+    ? "shared evenly across its people"
+    : "at the plan's pace";
+}
+
+/** "Anna, Ben and Cy". */
+function names(list: string[]): string {
+  return list.length <= 1
+    ? (list[0] ?? "")
+    : `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}`;
+}
+
+/**
+ * Why the projected finish is a Work left date, with the reading it replaced
+ * beside it: "Laid out person by person: Client done by 2026-12-11 (its last
+ * task is with Piotr T). At the plan's pace: 2026-12-02, 2 days to spare."
+ */
+export function laidOutText(r: SpecializationStatus): string {
+  const l = r.laidOut!;
+  const who =
+    l.people.length > 0 ? ` (its last task is with ${names(l.people)})` : "";
+  const even = evenSplitName(r);
+  return (
+    `Laid out person by person: ${r.specialization} done by ${l.finish}${who}. ` +
+    `${even[0].toUpperCase()}${even.slice(1)}: ${l.evenSplit.projectedFinish}, ` +
+    `${marginWords(l.evenSplit.marginDays)}.`
+  );
+}
+
 function plural(n: number, word: string): string {
   return `${days(n)} ${word}${n === 1 ? "" : "s"}`;
 }
@@ -464,6 +508,18 @@ export function SpecDetails({
             : ""}
         </span>
       )}
+      {r.laidOut && (
+        <span className="spec-detail">
+          laid out person by person in Work left, its last task ends{" "}
+          {r.laidOut.finish}
+          {r.laidOut.people.length > 0 ? ` (${names(r.laidOut.people)})` : ""}
+          <span className="muted">
+            {" "}
+            · {evenSplitName(r)}: {r.laidOut.evenSplit.projectedFinish},{" "}
+            {marginWords(r.laidOut.evenSplit.marginDays)}
+          </span>
+        </span>
+      )}
       {r.peopleLate && (
         <span className="spec-detail muted">
           {peopleLateText(
@@ -505,6 +561,7 @@ export function hasSpecDetails(
 ): boolean {
   return Boolean(
     r.phase ||
+    r.laidOut ||
     r.peopleLate ||
     r.capacityBound ||
     r.unestimatedTasks > 0 ||
@@ -930,6 +987,7 @@ export function StatusPanel({
   const label = statusLabel(status);
   const badge = statusBadge(status);
   const comparable = status.kind !== "no-baseline";
+  const laidOutRow = comparable ? laidOutCritical(status) : null;
   // With the per-specialization views shown, the option sits beside their
   // tabs; without them it stays under the status line.
   const specTabs = comparable && status.bySpecialization.length > 1;
@@ -960,6 +1018,9 @@ export function StatusPanel({
             <strong>{label.text}</strong>
           </p>
           {label.endDate && <p className="status-enddate">{label.endDate}</p>}
+          {laidOutRow && (
+            <p className="status-enddate muted">{laidOutText(laidOutRow)}</p>
+          )}
         </div>
       </div>
 
@@ -1017,6 +1078,11 @@ export function StatusPanel({
             tone={finishTone}
             label="Projected finish"
             value={status.projectedFinish ?? "—"}
+            hint={
+              laidOutRow
+                ? `laid out person by person · ${evenSplitName(laidOutRow)}: ${laidOutRow.laidOut!.evenSplit.projectedFinish}`
+                : undefined
+            }
           />
           {status.deadlines?.devEndDate && (
             <StatTile

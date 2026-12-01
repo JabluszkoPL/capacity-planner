@@ -1213,6 +1213,50 @@ describe("status by specialization", () => {
     const row = (st: ReturnType<typeof trackerStatus>, spec: string) =>
       st.bySpecialization.find((r) => r.specialization === spec)!;
 
+    it("holds development, never QA, to Work left's later finish", () => {
+      const project = fixtureProject();
+      const t = { ...taskTracker(["a1"], project), deadlines: QA_WINDOW };
+      const plain = trackerStatus(t, project, TEAMS, TODAY);
+      const dev = row(plain, "dev");
+      const qa = row(plain, "qa");
+      const later = (d: string) => addWorkdays(d, 3, () => 1);
+      const s = trackerStatus(t, project, TEAMS, TODAY, {
+        laidOut: [
+          // Matched whatever the case or spacing.
+          {
+            specialization: " DEV",
+            finish: later(dev.projectedFinish!),
+            people: ["Dana"],
+          },
+          {
+            specialization: "qa",
+            finish: later(qa.projectedFinish!),
+            people: ["Quinn"],
+          },
+        ],
+      });
+      const held = row(s, "dev");
+      expect(held.projectedFinish).toBe(later(dev.projectedFinish!));
+      expect(held.marginDays).toBe(dev.marginDays! - 3);
+      expect(held.marginDays).toBe(held.bufferDays! + held.varianceDays);
+      expect(held.laidOut?.evenSplit.projectedFinish).toBe(dev.projectedFinish);
+      // End-phase work keeps its own schedule.
+      expect(row(s, "qa")).toEqual(qa);
+
+      // A Work left finish no later than the reading changes nothing.
+      expect(
+        trackerStatus(t, project, TEAMS, TODAY, {
+          laidOut: [
+            {
+              specialization: "dev",
+              finish: dev.projectedFinish!,
+              people: ["Dana"],
+            },
+          ],
+        }),
+      ).toEqual(plain);
+    });
+
     it("suggests QA-like specializations but never applies them itself", () => {
       const project = fixtureProject();
       const base = baselinePlans(project, TEAMS);

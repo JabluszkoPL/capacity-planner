@@ -964,6 +964,26 @@ export interface SpecializationStatus {
     /** When they get through the work left, all of them together. */
     finish?: string;
   };
+  /**
+   * Set when Work left, laid out task by task with one person on each (see
+   * `remainingWork`), has this specialization's open tasks done later than
+   * the reading above would put it. Development is not done before its last
+   * task is, so that later date is the projected finish then, and margin,
+   * variance and kind follow it. `evenSplit` keeps the reading it replaced:
+   * the plan's pace, or the work left shared evenly across its people (see
+   * `peopleLate`). Never set for end-phase work.
+   */
+  laidOut?: {
+    /** When its last open task ends in Work left. */
+    finish: string;
+    /** Who has that last task. */
+    people: string[];
+    evenSplit: {
+      projectedFinish: string;
+      marginDays: number;
+      varianceDays: number;
+    };
+  };
   /** Tasks of this specialization with no estimate yet (0 days), leaving out
    *  those already done in Jira. With `TrackerStatusOptions.unestimatedDays`
    *  they are counted at that many days each (see
@@ -1103,6 +1123,24 @@ export interface TrackerStatusOptions {
    * Tasks done in Jira are past estimating and stay at none.
    */
   unestimatedDays?: number;
+  /**
+   * When Work left lays out each specialization's open tasks done: a floor
+   * for its projected finish. The plan's pace and an even split across its
+   * people both ignore who holds which task, tasks one person must do one
+   * after another, and work nobody has picked up, so either can read earlier
+   * than the work can really be done. See `SpecializationStatus.laidOut`;
+   * `laidOutStatus` in forecast.ts fills this in.
+   */
+  laidOut?: LaidOutFinish[];
+}
+
+/** One specialization's finish as Work left lays it out. */
+export interface LaidOutFinish {
+  specialization: string;
+  /** When its last open task ends. */
+  finish: string;
+  /** Who has that last task (more than one when several end that day). */
+  people: string[];
 }
 
 export interface TrackerStatus {
@@ -1565,6 +1603,7 @@ function readStatus(
       today,
       devWindow,
       withAssumed.assumed,
+      options.laidOut,
     );
     const critical = criticalSpecialization(status.bySpecialization);
     if (critical) {
@@ -2315,6 +2354,8 @@ function specializationBreakdown(
   /** Tasks with no estimate counted at an assumed one: still listed as
    *  without an estimate. */
   assumed: ReadonlySet<ID> = new Set(),
+  /** Work left's finish per specialization: a floor for development's. */
+  laidOut: readonly LaidOutFinish[] = [],
 ): SpecializationStatus[] {
   const specOf = new Map<ID, string>();
   const specs = projectSpecializations(project);
@@ -2541,6 +2582,48 @@ function specializationBreakdown(
     }
     if (r.marginDays < -0.5) r.kind = "late";
     else if (!r.phase && Math.abs(r.varianceDays) <= 0.5) r.kind = "on-plan";
+    else r.kind = "behind";
+  }
+
+  // Development is done when its last task is, by whoever holds it. The
+  // readings above count plan days, not tasks, so one person with a queue of
+  // tasks while the others sit idle reads as finishing far sooner than it
+  // can. Work left lays the tasks out one person on each: never earlier.
+  const laidOutBySpec = new Map(
+    laidOut.map((l) => [normName(l.specialization), l]),
+  );
+  for (const r of rows) {
+    if (r.phase || !devDeadline) continue;
+    if (r.projectedFinish === null || r.marginDays === null) continue;
+    if (
+      r.kind === "done" ||
+      r.kind === "no-estimate" ||
+      r.kind === "unscheduled"
+    ) {
+      continue;
+    }
+    const l = laidOutBySpec.get(normName(r.specialization));
+    if (!l || l.finish <= r.projectedFinish) continue;
+    const calendar = teamCalendar(project, teams, r.specialization);
+    r.laidOut = {
+      finish: l.finish,
+      people: l.people,
+      evenSplit: {
+        projectedFinish: r.projectedFinish,
+        marginDays: r.marginDays,
+        varianceDays: r.varianceDays,
+      },
+    };
+    r.projectedFinish = l.finish;
+    r.marginDays = workdaysBetween(l.finish, devDeadline, calendar);
+    // Margin = buffer + variance, as everywhere else.
+    if (r.bufferDays !== null) {
+      r.varianceDays = round2(r.marginDays - r.bufferDays);
+    }
+    if (r.marginDays < -0.5) r.kind = "late";
+    else if (r.kind === "not-started") continue;
+    else if (r.varianceDays > 0.5) r.kind = "ahead";
+    else if (Math.abs(r.varianceDays) <= 0.5) r.kind = "on-plan";
     else r.kind = "behind";
   }
 

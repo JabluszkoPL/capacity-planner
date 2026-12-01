@@ -957,3 +957,82 @@ describe("endPhaseLast", () => {
     ]);
   });
 });
+
+describe("a finish held to Work left", () => {
+  const client: SpecializationStatus = {
+    specialization: "Client",
+    kind: "late",
+    plannedDays: 338.9,
+    earnedDays: 322.3,
+    totalDays: 340,
+    varianceDays: -21,
+    firstStart: "2026-09-07",
+    unbufferedEnd: "2026-11-12",
+    projectedFinish: "2026-12-11",
+    marginDays: -5,
+    bufferDays: 16,
+    unestimatedTasks: 0,
+    laidOut: {
+      finish: "2026-12-11",
+      people: ["Piotr T"],
+      evenSplit: {
+        projectedFinish: "2026-12-02",
+        marginDays: 2,
+        varianceDays: -14,
+      },
+    },
+  };
+  const now = status({
+    kind: "over-buffer",
+    varianceDays: -21,
+    bufferDays: 16,
+    bufferUsedDays: 16,
+    overrunDays: 5,
+    projectedFinish: "2026-12-11",
+    marginDays: -5,
+    deadline: "2026-12-04",
+    deadlineKind: "dev-end",
+    critical: "Client",
+    bySpecialization: [
+      client,
+      {
+        ...client,
+        specialization: "Backend",
+        kind: "behind",
+        projectedFinish: "2026-12-02",
+        marginDays: 2,
+        laidOut: undefined,
+      },
+    ],
+  });
+
+  it("says why in the headline and keeps the earlier reading beside it", () => {
+    render(<StatusPanel status={now} />);
+    expect(
+      screen.getByText(
+        "Development ends 2026-12-04 · projected 5 days late (2026-12-11)",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Laid out person by person: Client done by 2026-12-11 (its last task is with Piotr T). At the plan's pace: 2026-12-02, 2 days to spare.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "laid out person by person · at the plan's pace: 2026-12-02",
+      ),
+    ).toBeInTheDocument();
+    const row = screen.getByRole("row", { name: /^Client/ });
+    expect(
+      within(row).getByText(/laid out person by person in Work left/),
+    ).toHaveTextContent(
+      "laid out person by person in Work left, its last task ends 2026-12-11 (Piotr T) · at the plan's pace: 2026-12-02, 2 days to spare",
+    );
+  });
+
+  it("says nothing extra when the headline's row wasn't moved", () => {
+    render(<StatusPanel status={{ ...now, critical: "Backend" }} />);
+    expect(screen.queryByText(/^Laid out person by person/)).toBeNull();
+  });
+});

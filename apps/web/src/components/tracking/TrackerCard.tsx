@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { trackerStatus, type AppState, type Tracker } from "@planner/core";
+import { laidOutStatus, type AppState, type Tracker } from "@planner/core";
 import { Badge, Button, Icon, IconButton, IconTile } from "../ui";
 import { days, statusBadge, statusLabel } from "./StatusPanel";
 import { STALE_AFTER_DAYS, snapshotAgeDays } from "../../lib/refreshTracker";
@@ -25,7 +25,7 @@ function ageText(age: number | null): string {
 /**
  * One tracker in the portfolio table: which initiative, against which plan,
  * how it stands, and when that reading was taken. Everything is computed the
- * way the tracker's own page computes it (`trackerStatus`), so the two never
+ * way the tracker's own page computes it (`laidOutStatus`), so the two never
  * disagree.
  */
 export function TrackerRow({
@@ -43,7 +43,7 @@ export function TrackerRow({
     : undefined;
 
   const status = useMemo(
-    () => trackerStatus(tracker, project, state.teams, today),
+    () => laidOutStatus(tracker, project, state.teams, today),
     [tracker, project, state.teams, today],
   );
   const label = statusLabel(status);

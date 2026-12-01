@@ -348,6 +348,20 @@ days after it" or "the work left is done by 2026-11-27, before the end of
 development". End-phase work (QA) keeps its own schedule and is only counted by
 people once it would miss the end date.
 
+**Never before Work left.** Both of those count plan days, not tasks: they
+don't know that one person holds four tasks while the others are free, that
+those four must be done one after another, or that a bug nobody has picked up
+still has to be done by someone. So a development specialization's projected
+finish is never earlier than the day **Work left** (as that view shows it by
+default) has its last open task done. When Work left is later, its date is the
+projected finish, and the margin, variance and verdict follow it. The status
+line then says why, for example "Laid out person by person: Client done by
+2026-12-11 (its last task is with Piotr T). At the plan's pace: 2026-12-02, 2
+days to spare.", the Projected finish tile repeats the earlier date under the
+new one, and the specialization's row says the same. End-phase work (QA) is
+never held to Work left. History samples taken on a refresh are not either, so
+the history chart keeps measuring against the plan.
+
 **Several teams on one initiative.** When the tracker's tasks belong to more
 than one team, a **Teams in this reading** box sits above Status. It lists the
 teams found in Jira, with how many tasks each has. Tick one team to see it on
@@ -493,7 +507,9 @@ doesn't, which depends on the two boxes), Jira tasks not in the plan (the status
 leaves them out until they have a specialization), Jira estimates for tasks the plan hasn't estimated,
 work in progress Jira says is nearly done (the status counts its whole
 estimate until Done), and the layout itself. Here each task goes to one
-person; the status follows the plan's pace or shares the work evenly. End-phase
+person; the status follows the plan's pace or shares the work evenly, but never
+finishes development earlier than here (see **Never before Work left**), so a
+gap only remains where the status is later. End-phase
 work (QA) is counted back from the end date in the status but starts as soon as
 someone is free here, so the summary gives development's finish and the end
 phase's apart.

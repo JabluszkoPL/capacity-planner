@@ -77,6 +77,10 @@ import {
   untrackedIssueKeys,
   mustDoTracker,
   withAddedScope,
+  trackerStatus,
+  type LaidOutFinish,
+  type TrackerStatus,
+  type TrackerStatusOptions,
 } from "./tracking";
 
 /** Stamped on the plan so the same inputs always give the same output. */
@@ -874,4 +878,66 @@ export function remainingWork(
     unassigned: plan.unassigned,
     noSpecialization,
   };
+}
+
+/**
+ * When each specialization's open tasks are done in this forecast: the end
+ * of its last task, and who has it. Nice-to-have work is left out, as the
+ * status leaves it out.
+ */
+export function laidOutFinishes(work: RemainingWork): LaidOutFinish[] {
+  const names = new Map(work.people.map((p) => [p.memberId, p.name]));
+  const bySpec = new Map<
+    string,
+    { specialization: string; finish: string; people: Set<string> }
+  >();
+  for (const a of work.items) {
+    if (a.niceToHave) continue;
+    const key = normSpec(a.specialization);
+    const name = names.get(a.memberId) ?? a.memberId;
+    const cur = bySpec.get(key);
+    if (!cur || a.end > cur.finish) {
+      bySpec.set(key, {
+        specialization: a.specialization,
+        finish: a.end,
+        people: new Set([name]),
+      });
+    } else if (a.end === cur.finish) {
+      cur.people.add(name);
+    }
+  }
+  return [...bySpec.values()].map((e) => ({
+    specialization: e.specialization,
+    finish: e.finish,
+    people: [...e.people],
+  }));
+}
+
+/**
+ * {@link trackerStatus} held to Work left: no development specialization
+ * reads as finishing before Work left (as the Work left view shows it by
+ * default: To Do and In Progress, must-do work, tasks with no estimate as
+ * `options.unestimatedDays` says) has its last task done. See
+ * `SpecializationStatus.laidOut`.
+ *
+ * Tasks past In Progress are not laid out, as in the view: the developer has
+ * handed them on. Read with "Count tasks past To Do and In Progress as done"
+ * ticked, they are closed in `tracker` already, so nothing changes.
+ */
+export function laidOutStatus(
+  tracker: Tracker,
+  project: Project | undefined,
+  teams: Team[],
+  today: string,
+  options: TrackerStatusOptions = {},
+): TrackerStatus {
+  const work = project
+    ? remainingWork(tracker, project, teams, today, {
+        unestimatedDays: options.unestimatedDays,
+      })
+    : null;
+  return trackerStatus(tracker, project, teams, today, {
+    ...options,
+    laidOut: work ? laidOutFinishes(work) : options.laidOut,
+  });
 }

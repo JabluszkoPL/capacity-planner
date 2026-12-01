@@ -959,37 +959,44 @@ describe("endPhaseLast", () => {
 });
 
 describe("a finish held to Work left", () => {
+  // 3PS on 2026-12-01: the Client people are done 12-07; two Client tasks a
+  // tester holds run to 12-11.
   const client: SpecializationStatus = {
     specialization: "Client",
     kind: "late",
     plannedDays: 338.9,
     earnedDays: 322.3,
     totalDays: 340,
-    varianceDays: -21,
+    varianceDays: -17,
     firstStart: "2026-09-07",
     unbufferedEnd: "2026-11-12",
-    projectedFinish: "2026-12-11",
-    marginDays: -5,
+    projectedFinish: "2026-12-07",
+    marginDays: -1,
     bufferDays: 16,
     unestimatedTasks: 0,
     laidOut: {
-      finish: "2026-12-11",
-      people: ["Piotr T"],
+      finish: "2026-12-07",
+      people: ["Konrad", "Michał K", "Wiktor W"],
       evenSplit: {
         projectedFinish: "2026-12-02",
         marginDays: 2,
         varianceDays: -14,
       },
     },
+    heldElsewhere: {
+      tasks: 2,
+      finish: "2026-12-11",
+      people: [{ name: "Piotr T", specialization: "QA" }],
+    },
   };
   const now = status({
     kind: "over-buffer",
-    varianceDays: -21,
+    varianceDays: -17,
     bufferDays: 16,
     bufferUsedDays: 16,
-    overrunDays: 5,
-    projectedFinish: "2026-12-11",
-    marginDays: -5,
+    overrunDays: 1,
+    projectedFinish: "2026-12-07",
+    marginDays: -1,
     deadline: "2026-12-04",
     deadlineKind: "dev-end",
     critical: "Client",
@@ -999,9 +1006,10 @@ describe("a finish held to Work left", () => {
         ...client,
         specialization: "Backend",
         kind: "behind",
-        projectedFinish: "2026-12-02",
-        marginDays: 2,
+        projectedFinish: "2026-12-04",
+        marginDays: 0,
         laidOut: undefined,
+        heldElsewhere: undefined,
       },
     ],
   });
@@ -1010,12 +1018,12 @@ describe("a finish held to Work left", () => {
     render(<StatusPanel status={now} />);
     expect(
       screen.getByText(
-        "Development ends 2026-12-04 · projected 5 days late (2026-12-11)",
+        "Development ends 2026-12-04 · projected 1 day late (2026-12-07)",
       ),
     ).toBeInTheDocument();
     expect(
       screen.getByText(
-        "Laid out person by person: Client done by 2026-12-11 (its last task is with Piotr T). At the plan's pace: 2026-12-02, 2 days to spare.",
+        "Laid out person by person: Client done by 2026-12-07 (last to finish: Konrad, Michał K and Wiktor W). At the plan's pace: 2026-12-02, 2 days to spare.",
       ),
     ).toBeInTheDocument();
     expect(
@@ -1027,12 +1035,40 @@ describe("a finish held to Work left", () => {
     expect(
       within(row).getByText(/laid out person by person in Work left/),
     ).toHaveTextContent(
-      "laid out person by person in Work left, its last task ends 2026-12-11 (Piotr T) · at the plan's pace: 2026-12-02, 2 days to spare",
+      "laid out person by person in Work left, its people are done by 2026-12-07 (Konrad, Michał K and Wiktor W) · at the plan's pace: 2026-12-02, 2 days to spare",
     );
   });
 
+  it("names the group's tasks someone of another specialization holds", () => {
+    render(<StatusPanel status={now} />);
+    expect(
+      screen.getByText(
+        "2 Client tasks held by Piotr T (QA) run to 2026-12-11.",
+      ),
+    ).toBeInTheDocument();
+    const row = screen.getByRole("row", { name: /^Client/ });
+    expect(
+      within(row).getByText(
+        "2 Client tasks held by Piotr T (QA) run to 2026-12-11, counted with their people",
+      ),
+    ).toBeInTheDocument();
+  });
+
   it("says nothing extra when the headline's row wasn't moved", () => {
-    render(<StatusPanel status={{ ...now, critical: "Backend" }} />);
+    render(
+      <StatusPanel
+        status={{
+          ...now,
+          critical: "Backend",
+          projectedFinish: "2026-12-04",
+          bySpecialization: now.bySpecialization.map((r) => ({
+            ...r,
+            heldElsewhere: undefined,
+          })),
+        }}
+      />,
+    );
     expect(screen.queryByText(/^Laid out person by person/)).toBeNull();
+    expect(screen.queryByText(/held by/)).toBeNull();
   });
 });

@@ -881,36 +881,54 @@ export function remainingWork(
 }
 
 /**
- * When each specialization's open tasks are done in this forecast: the end
- * of its last task, and who has it. Nice-to-have work is left out, as the
- * status leaves it out.
+ * When each specialization's people are done in this forecast: the latest
+ * `finish` among them, exactly as Work left's group header ("Client · 3
+ * people · done by") reads it. A task someone of another specialization holds
+ * (Client tasks on a tester) is that person's work: it counts towards their
+ * group, and is named under its own specialization as `heldElsewhere`.
+ * Nice-to-have work is never there unless the forecast was asked to plan it.
  */
 export function laidOutFinishes(work: RemainingWork): LaidOutFinish[] {
-  const names = new Map(work.people.map((p) => [p.memberId, p.name]));
-  const bySpec = new Map<
-    string,
-    { specialization: string; finish: string; people: Set<string> }
-  >();
-  for (const a of work.items) {
-    if (a.niceToHave) continue;
-    const key = normSpec(a.specialization);
-    const name = names.get(a.memberId) ?? a.memberId;
-    const cur = bySpec.get(key);
-    if (!cur || a.end > cur.finish) {
-      bySpec.set(key, {
-        specialization: a.specialization,
-        finish: a.end,
-        people: new Set([name]),
-      });
-    } else if (a.end === cur.finish) {
-      cur.people.add(name);
+  const out = new Map<string, LaidOutFinish>();
+  const entry = (specialization: string): LaidOutFinish => {
+    const key = normSpec(specialization);
+    let e = out.get(key);
+    if (!e) {
+      e = { specialization, finish: null, people: [] };
+      out.set(key, e);
+    }
+    return e;
+  };
+  for (const p of work.people) {
+    const e = entry(p.specialization);
+    if (!p.finish) continue;
+    if (e.finish === null || p.finish > e.finish) {
+      e.finish = p.finish;
+      e.people = [p.name];
+    } else if (p.finish === e.finish) {
+      e.people.push(p.name);
     }
   }
-  return [...bySpec.values()].map((e) => ({
-    specialization: e.specialization,
-    finish: e.finish,
-    people: [...e.people],
-  }));
+  const byId = new Map(work.people.map((p) => [p.memberId, p]));
+  for (const a of work.items) {
+    if (a.niceToHave) continue;
+    const person = byId.get(a.memberId);
+    if (!person) continue;
+    if (normSpec(person.specialization) === normSpec(a.specialization)) {
+      continue;
+    }
+    const e = entry(a.specialization);
+    const held = (e.heldElsewhere ??= { tasks: 0, finish: a.end, people: [] });
+    held.tasks++;
+    if (a.end > held.finish) held.finish = a.end;
+    if (!held.people.some((x) => x.name === person.name)) {
+      held.people.push({
+        name: person.name,
+        specialization: person.specialization,
+      });
+    }
+  }
+  return [...out.values()].filter((e) => e.finish !== null || e.heldElsewhere);
 }
 
 /**

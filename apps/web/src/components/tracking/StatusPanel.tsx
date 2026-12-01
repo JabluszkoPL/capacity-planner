@@ -136,19 +136,30 @@ function names(list: string[]): string {
 
 /**
  * Why the projected finish is a Work left date, with the reading it replaced
- * beside it: "Laid out person by person: Client done by 2026-12-11 (its last
- * task is with Piotr T). At the plan's pace: 2026-12-02, 2 days to spare."
+ * beside it: "Laid out person by person: Client done by 2026-12-07 (last to
+ * finish: Konrad). At the plan's pace: 2026-12-02, 2 days to spare."
  */
 export function laidOutText(r: SpecializationStatus): string {
   const l = r.laidOut!;
   const who =
-    l.people.length > 0 ? ` (its last task is with ${names(l.people)})` : "";
+    l.people.length > 0 ? ` (last to finish: ${names(l.people)})` : "";
   const even = evenSplitName(r);
   return (
     `Laid out person by person: ${r.specialization} done by ${l.finish}${who}. ` +
     `${even[0].toUpperCase()}${even.slice(1)}: ${l.evenSplit.projectedFinish}, ` +
     `${marginWords(l.evenSplit.marginDays)}.`
   );
+}
+
+/**
+ * A specialization's tasks someone of another one holds, when they run past
+ * its finish: "2 Client tasks held by Piotr T (QA) run to 2026-12-11".
+ */
+export function heldElsewhereText(r: SpecializationStatus): string {
+  const h = r.heldElsewhere!;
+  const who = names(h.people.map((p) => `${p.name} (${p.specialization})`));
+  const tasks = h.tasks === 1 ? "task" : "tasks";
+  return `${h.tasks} ${r.specialization} ${tasks} held by ${who} ${h.tasks === 1 ? "runs" : "run"} to ${h.finish}`;
 }
 
 function plural(n: number, word: string): string {
@@ -510,7 +521,7 @@ export function SpecDetails({
       )}
       {r.laidOut && (
         <span className="spec-detail">
-          laid out person by person in Work left, its last task ends{" "}
+          laid out person by person in Work left, its people are done by{" "}
           {r.laidOut.finish}
           {r.laidOut.people.length > 0 ? ` (${names(r.laidOut.people)})` : ""}
           <span className="muted">
@@ -518,6 +529,11 @@ export function SpecDetails({
             · {evenSplitName(r)}: {r.laidOut.evenSplit.projectedFinish},{" "}
             {marginWords(r.laidOut.evenSplit.marginDays)}
           </span>
+        </span>
+      )}
+      {r.heldElsewhere && (
+        <span className="spec-detail">
+          {heldElsewhereText(r)}, counted with their people
         </span>
       )}
       {r.peopleLate && (
@@ -562,6 +578,7 @@ export function hasSpecDetails(
   return Boolean(
     r.phase ||
     r.laidOut ||
+    r.heldElsewhere ||
     r.peopleLate ||
     r.capacityBound ||
     r.unestimatedTasks > 0 ||
@@ -988,6 +1005,17 @@ export function StatusPanel({
   const badge = statusBadge(status);
   const comparable = status.kind !== "no-baseline";
   const laidOutRow = comparable ? laidOutCritical(status) : null;
+  // Development work someone of another specialization holds, past the
+  // finish the headline gives: named, so it is never silently left out.
+  const heldRows = comparable
+    ? status.bySpecialization.filter(
+        (r) =>
+          !r.phase &&
+          r.heldElsewhere &&
+          (!status.projectedFinish ||
+            r.heldElsewhere.finish > status.projectedFinish),
+      )
+    : [];
   // With the per-specialization views shown, the option sits beside their
   // tabs; without them it stays under the status line.
   const specTabs = comparable && status.bySpecialization.length > 1;
@@ -1021,6 +1049,11 @@ export function StatusPanel({
           {laidOutRow && (
             <p className="status-enddate muted">{laidOutText(laidOutRow)}</p>
           )}
+          {heldRows.map((r) => (
+            <p key={r.specialization} className="status-enddate muted">
+              {heldElsewhereText(r)}.
+            </p>
+          ))}
         </div>
       </div>
 

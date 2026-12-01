@@ -966,17 +966,18 @@ export interface SpecializationStatus {
   };
   /**
    * Set when Work left, laid out task by task with one person on each (see
-   * `remainingWork`), has this specialization's open tasks done later than
-   * the reading above would put it. Development is not done before its last
-   * task is, so that later date is the projected finish then, and margin,
-   * variance and kind follow it. `evenSplit` keeps the reading it replaced:
+   * `remainingWork`), has this specialization's people done later than the
+   * reading above would put it. They are not done before their last task
+   * is, so that later date is the projected finish then, and margin,
+   * variance and kind follow it. Its tasks someone of another specialization
+   * holds don't count here (see `heldElsewhere`). `evenSplit` keeps the reading it replaced:
    * the plan's pace, or the work left shared evenly across its people (see
    * `peopleLate`). Never set for end-phase work.
    */
   laidOut?: {
-    /** When its last open task ends in Work left. */
+    /** When its people's last task ends in Work left. */
     finish: string;
-    /** Who has that last task. */
+    /** Who finishes last. */
     people: string[];
     evenSplit: {
       projectedFinish: string;
@@ -984,6 +985,13 @@ export interface SpecializationStatus {
       varianceDays: number;
     };
   };
+  /**
+   * Its open tasks that someone of another specialization has in Work left,
+   * when they run past its projected finish. Development work all the same,
+   * so it is named beside the reading rather than lost. Never set for
+   * end-phase work.
+   */
+  heldElsewhere?: HeldElsewhere;
   /** Tasks of this specialization with no estimate yet (0 days), leaving out
    *  those already done in Jira. With `TrackerStatusOptions.unestimatedDays`
    *  they are counted at that many days each (see
@@ -1134,13 +1142,32 @@ export interface TrackerStatusOptions {
   laidOut?: LaidOutFinish[];
 }
 
-/** One specialization's finish as Work left lays it out. */
+/**
+ * One specialization's finish as Work left lays it out: when its people are
+ * done, as Work left's group header ("Client · 3 people · done by") says.
+ */
 export interface LaidOutFinish {
   specialization: string;
-  /** When its last open task ends. */
-  finish: string;
-  /** Who has that last task (more than one when several end that day). */
+  /** When its people's last task ends; null when they have none. */
+  finish: string | null;
+  /** Who finishes last (more than one when several end that day). */
   people: string[];
+  /** Its tasks someone of another specialization has; see {@link HeldElsewhere}. */
+  heldElsewhere?: HeldElsewhere;
+}
+
+/**
+ * Open tasks of a specialization that someone of another specialization has
+ * in Work left, such as Client tasks a tester holds. They are that person's
+ * work, so they count towards their group's finish, not this one's; they are
+ * still work this specialization's plan expects, so they are named.
+ */
+export interface HeldElsewhere {
+  tasks: number;
+  /** When the last of them ends. */
+  finish: string;
+  /** Who has them, with their own specialization. */
+  people: { name: string; specialization: string }[];
 }
 
 export interface TrackerStatus {
@@ -2585,10 +2612,12 @@ function specializationBreakdown(
     else r.kind = "behind";
   }
 
-  // Development is done when its last task is, by whoever holds it. The
-  // readings above count plan days, not tasks, so one person with a queue of
-  // tasks while the others sit idle reads as finishing far sooner than it
-  // can. Work left lays the tasks out one person on each: never earlier.
+  // A specialization is done when its people are, as Work left lays out
+  // their tasks one person on each. The readings above count plan days, not
+  // tasks, so one person with a queue of tasks while the others sit idle
+  // reads as finishing far sooner than it can: never earlier. Its tasks that
+  // someone of another specialization holds are that person's work, so they
+  // don't move its date; they are named instead (heldElsewhere).
   const laidOutBySpec = new Map(
     laidOut.map((l) => [normName(l.specialization), l]),
   );
@@ -2603,8 +2632,17 @@ function specializationBreakdown(
       continue;
     }
     const l = laidOutBySpec.get(normName(r.specialization));
-    if (!l || l.finish <= r.projectedFinish) continue;
+    if (!l) continue;
+    const later = (d: string | null | undefined): d is string =>
+      !!d && d > r.projectedFinish!;
+    if (!later(l.finish)) {
+      if (later(l.heldElsewhere?.finish)) r.heldElsewhere = l.heldElsewhere;
+      continue;
+    }
     const calendar = teamCalendar(project, teams, r.specialization);
+    if (l.heldElsewhere && l.heldElsewhere.finish > l.finish) {
+      r.heldElsewhere = l.heldElsewhere;
+    }
     r.laidOut = {
       finish: l.finish,
       people: l.people,

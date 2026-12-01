@@ -937,6 +937,68 @@ describe("laidOutStatus: the status never finishes before Work left", () => {
     expect(row.laidOut!.people).not.toContain("Ana");
   });
 
+  it("finishes Client when its people do, not with a Client task a QA person holds", () => {
+    // 3PS: two "[TPS] Automated test" tasks are tagged Client but Jira has
+    // them on a tester. Work left's Client group is done when Ana, Bo and Cy
+    // are; Quinn's task runs on past all of them and past the deadline.
+    const teams: Team[] = [
+      {
+        ...DEVS[0],
+        members: [
+          ...DEVS[0].members,
+          { id: "quinn", name: "Quinn", specialization: "QA" },
+        ],
+      },
+    ];
+    const withTest: Project = {
+      ...project,
+      epics: [
+        {
+          ...project.epics[0],
+          tasks: [...project.epics[0].tasks, clientTask("auto", 8)],
+        },
+      ],
+    };
+    const open = ["t1", "t2", "t3", "t4"].map((id) =>
+      issue(`J-${id}`, "new", "To Do"),
+    );
+    const autoTest = issue("J-auto", "new", "To Do", {
+      summary: "[TPS] Automated test",
+      assignee: { accountId: "acc-quinn", displayName: "Quinn" },
+    });
+    const base = slotsTracker([...done, ...open, autoTest]);
+    const t = { ...base, taskMap: { ...base.taskMap, "J-auto": "auto" } };
+
+    const work = remainingWork(t, withTest, teams, TODAY)!;
+    const quinn = work.items.find((a) => a.jiraKeys.includes("J-auto"))!;
+    expect(quinn.memberId).toBe("quinn");
+    expect(quinn.end).toBe("2026-11-30");
+    // What Work left's "Client · 3 people · done by" header shows.
+    const clientPeople = work.people
+      .filter((p) => p.specialization === "Client")
+      .map((p) => p.finish!)
+      .sort()
+      .at(-1)!;
+    expect(clientPeople < quinn.end).toBe(true);
+
+    const plain = client(trackerStatus(t, withTest, teams, TODAY));
+    const s = laidOutStatus(t, withTest, teams, TODAY);
+    const row = client(s);
+    const expected =
+      clientPeople > plain.projectedFinish!
+        ? clientPeople
+        : plain.projectedFinish!;
+    expect(row.projectedFinish).toBe(expected);
+    expect(row.projectedFinish).not.toBe("2026-11-30");
+    if (row.laidOut) expect(row.laidOut.people).not.toContain("Quinn");
+    // Not lost: said beside the reading.
+    expect(row.heldElsewhere).toEqual({
+      tasks: 1,
+      finish: "2026-11-30",
+      people: [{ name: "Quinn", specialization: "QA" }],
+    });
+  });
+
   it("changes nothing when the work is spread out and fits", () => {
     // The same four tasks, nobody holding them: one each for Ana, Bo and
     // Cy, and the fourth for whoever is free first.
@@ -952,31 +1014,50 @@ describe("laidOutStatus: the status never finishes before Work left", () => {
     expect(s).toEqual(plain);
   });
 
-  it("names everyone whose last task ends that day, and leaves out nice-to-have", () => {
-    const item = (memberId: string, specialization: string, end: string) =>
-      ({
-        memberId,
-        specialization,
-        end,
-        niceToHave: false,
-      }) as unknown as RemainingWork["items"][number];
+  it("reads each group's finish from its people, as Work left's header does", () => {
+    const person = (
+      memberId: string,
+      name: string,
+      specialization: string,
+      finish: string | null,
+    ) => ({ memberId, name, specialization, finish });
+    const item = (memberId: string, specialization: string, end: string) => ({
+      memberId,
+      specialization,
+      end,
+      niceToHave: false,
+    });
     const work = {
       people: [
-        { memberId: "ana", name: "Ana" },
-        { memberId: "bo", name: "Bo" },
-        { memberId: "cy", name: "Cy" },
+        person("ana", "Ana", "Client", "2026-11-30"),
+        person("bo", "Bo", "client ", "2026-11-30"),
+        person("cy", "Cy", "Client", "2026-11-25"),
+        person("dee", "Dee", "Backend", null),
+        person("pt", "Piotr T", "QA", "2026-12-11"),
       ],
       items: [
         item("ana", "Client", "2026-11-30"),
-        item("bo", "client ", "2026-11-30"),
+        item("bo", "Client", "2026-11-30"),
         item("cy", "Client", "2026-11-25"),
-        { ...item("cy", "Client", "2026-12-20"), niceToHave: true },
-        item("cy", "Backend", "2026-11-26"),
+        // Client tasks on a tester: QA's finish, named under Client.
+        item("pt", "Client", "2026-12-08"),
+        item("pt", "Client", "2026-12-11"),
+        // Nice-to-have work is never named.
+        { ...item("pt", "Backend", "2026-12-20"), niceToHave: true },
       ],
     } as unknown as RemainingWork;
     expect(laidOutFinishes(work)).toEqual([
-      { specialization: "Client", finish: "2026-11-30", people: ["Ana", "Bo"] },
-      { specialization: "Backend", finish: "2026-11-26", people: ["Cy"] },
+      {
+        specialization: "Client",
+        finish: "2026-11-30",
+        people: ["Ana", "Bo"],
+        heldElsewhere: {
+          tasks: 2,
+          finish: "2026-12-11",
+          people: [{ name: "Piotr T", specialization: "QA" }],
+        },
+      },
+      { specialization: "QA", finish: "2026-12-11", people: ["Piotr T"] },
     ]);
   });
 });

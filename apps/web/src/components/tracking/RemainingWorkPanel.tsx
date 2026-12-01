@@ -1,5 +1,6 @@
 import { Fragment, useMemo, useState } from "react";
 import {
+  laidOutFinishes,
   remainingWork,
   type ForecastItem,
   type ForecastPerson,
@@ -200,15 +201,18 @@ export function compareWithStatus(
   const endPhase = new Set(
     (status.deadlines?.endPhase ?? []).map((s) => specKey(s)),
   );
+  // Each specialization's finish is its people's, as its group header here
+  // reads it and as the status counts it (see laidOutFinishes).
+  const finishes = new Map(
+    laidOutFinishes(work).map((l) => [specKey(l.specialization), l]),
+  );
   return status.bySpecialization
     .filter((r) => r.projectedFinish !== null || r.phase)
     .map((r) => {
       const key = specKey(r.specialization);
       const mine = work.items.filter((a) => specKey(a.specialization) === key);
-      const forecast = mine.reduce<string | null>(
-        (max, a) => (max === null || a.end > max ? a.end : max),
-        null,
-      );
+      const laid = finishes.get(key);
+      const forecast = laid?.finish ?? null;
       const sum = (list: ForecastItem[], f: (a: ForecastItem) => number) =>
         list.reduce((n, a) => n + f(a), 0);
       // Nice-to-have work is never in the status, whatever else it is.
@@ -274,6 +278,15 @@ export function compareWithStatus(
       } else if (waiting && work.countWaiting && pastInProgressDone) {
         reasons.push(
           `+${days(waiting.days)} d: ${plural(waiting.tasks, "task")} ${PAST_IN_PROGRESS} ${one ? "is" : "are"} planned here; the status counts ${one ? "it" : "them"} as done`,
+        );
+      }
+      const held = laid?.heldElsewhere;
+      if (held && (forecast === null || held.finish > forecast)) {
+        const who = held.people
+          .map((p) => `${p.name} (${p.specialization})`)
+          .join(", ");
+        reasons.push(
+          `${plural(held.tasks, `${r.specialization} task`)} held by ${who} ${held.tasks === 1 ? "runs" : "run"} to ${held.finish}, counted with their people`,
         );
       }
       const isEndPhase = Boolean(r.phase) || endPhase.has(key);

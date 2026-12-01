@@ -9,7 +9,7 @@ import type {
   Tracker,
   TrackerStatus,
 } from "@planner/core";
-import { RemainingWorkPanel } from "./RemainingWorkPanel";
+import { RemainingWorkPanel, compareWithStatus } from "./RemainingWorkPanel";
 
 const TEAMS: Team[] = [
   {
@@ -497,6 +497,73 @@ describe("RemainingWorkPanel", () => {
       within(table()).getByRole("row", { name: /^dev/ }),
     ).toHaveTextContent(
       "+1 d: 1 task past In Progress (in review, QA, ready to deploy) is planned here; the status counts it as done",
+    );
+  });
+});
+
+describe("compareWithStatus", () => {
+  // 3PS: the Client people are done 12-07; two Client tasks a tester holds
+  // run to 12-11. The table reads the group as its header does.
+  const work = {
+    people: [
+      {
+        memberId: "k",
+        name: "Konrad",
+        specialization: "Client",
+        finish: "2026-12-07",
+      },
+      {
+        memberId: "p",
+        name: "Piotr T",
+        specialization: "QA",
+        finish: "2026-12-11",
+      },
+    ],
+    items: [
+      {
+        memberId: "k",
+        specialization: "Client",
+        end: "2026-12-07",
+        estimateDays: 1,
+        plannedDays: 1,
+        inPlan: true,
+        niceToHave: false,
+        inProgress: false,
+        estimateFrom: "plan",
+      },
+      {
+        memberId: "p",
+        specialization: "Client",
+        end: "2026-12-11",
+        estimateDays: 2,
+        plannedDays: 2,
+        inPlan: true,
+        niceToHave: false,
+        inProgress: false,
+        estimateFrom: "plan",
+      },
+    ],
+    waitingToClose: { tasks: 0, days: 0, statuses: [], bySpecialization: [] },
+    countWaiting: false,
+  } as unknown as Parameters<typeof compareWithStatus>[0];
+  const row = (projectedFinish: string) =>
+    ({ specialization: "Client", projectedFinish }) as SpecializationStatus;
+  const status = (projectedFinish: string) =>
+    ({
+      bySpecialization: [row(projectedFinish)],
+      deadlines: null,
+    }) as unknown as TrackerStatus;
+
+  it("takes a group's finish from its people, not from tasks others hold", () => {
+    const [client] = compareWithStatus(work, status("2026-12-07"));
+    expect(client.forecast).toBe("2026-12-07");
+    expect(client.status).toBe("2026-12-07");
+  });
+
+  it("names those tasks when the two differ", () => {
+    const [client] = compareWithStatus(work, status("2026-12-02"));
+    expect(client.reasons).toContain(
+      "1 Client task held by Piotr T (QA) runs to 2026-12-11, counted with their people",
     );
   });
 });

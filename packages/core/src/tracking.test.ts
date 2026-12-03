@@ -1213,7 +1213,7 @@ describe("status by specialization", () => {
     const row = (st: ReturnType<typeof trackerStatus>, spec: string) =>
       st.bySpecialization.find((r) => r.specialization === spec)!;
 
-    it("holds development, never QA, to Work left's later finish", () => {
+    it("reads development, never QA, from Work left's finish", () => {
       const project = fixtureProject();
       const t = { ...taskTracker(["a1"], project), deadlines: QA_WINDOW };
       const plain = trackerStatus(t, project, TEAMS, TODAY);
@@ -1243,7 +1243,7 @@ describe("status by specialization", () => {
       // End-phase work keeps its own schedule.
       expect(row(s, "qa")).toEqual(qa);
 
-      // A Work left finish no later than the reading changes nothing.
+      // The same finish as the reading changes nothing.
       expect(
         trackerStatus(t, project, TEAMS, TODAY, {
           laidOut: [
@@ -1253,6 +1253,30 @@ describe("status by specialization", () => {
               people: ["Dana"],
             },
           ],
+        }),
+      ).toEqual(plain);
+
+      // An earlier one is taken too: the Overview reads as Work left does.
+      const earlier = addWorkdays(dev.projectedFinish!, -2, () => 1);
+      const sooner = row(
+        trackerStatus(t, project, TEAMS, TODAY, {
+          laidOut: [
+            { specialization: "dev", finish: earlier, people: ["Dana"] },
+          ],
+        }),
+        "dev",
+      );
+      expect(sooner.projectedFinish).toBe(earlier);
+      expect(sooner.marginDays).toBe(dev.marginDays! + 2);
+      expect(sooner.marginDays).toBe(sooner.bufferDays! + sooner.varianceDays);
+      expect(sooner.laidOut?.evenSplit.projectedFinish).toBe(
+        dev.projectedFinish,
+      );
+
+      // No date of its own in Work left: the reading stays.
+      expect(
+        trackerStatus(t, project, TEAMS, TODAY, {
+          laidOut: [{ specialization: "dev", finish: null, people: [] }],
         }),
       ).toEqual(plain);
     });

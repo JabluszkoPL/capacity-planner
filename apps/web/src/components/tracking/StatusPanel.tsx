@@ -107,7 +107,7 @@ function endDateLine(s: TrackerStatus): string | undefined {
   return `${label} ${date} · projected ${plural(-margin, "day")} late (${s.projectedFinish})`;
 }
 
-/** The row that sets the headline, when Work left moved its finish later. */
+/** The row that sets the headline, when Work left moved its finish. */
 export function laidOutCritical(s: TrackerStatus): SpecializationStatus | null {
   const r = s.bySpecialization.find((r) => r.specialization === s.critical);
   return r?.laidOut ? r : null;

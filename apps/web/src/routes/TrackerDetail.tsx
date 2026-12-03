@@ -97,7 +97,7 @@ export function TrackerDetail() {
   };
 
   // When Work left (as its view shows it by default) has each
-  // specialization's last task done: the status never reads earlier.
+  // specialization's last task done: development's projected finish.
   const laidOut = useMemo(() => {
     if (!readTracker || !project) return undefined;
     const work = remainingWork(readTracker, project, state.teams, today, {

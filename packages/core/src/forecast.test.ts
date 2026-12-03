@@ -796,7 +796,7 @@ describe("remainingWork", () => {
   });
 });
 
-describe("laidOutStatus: the status never finishes before Work left", () => {
+describe("laidOutStatus: development finishes when Work left has it done", () => {
   // Three developers. Six tasks are done; the four left (2 d each) are all
   // with Ana in Jira, so Bo and Cy have nothing to do. Shared evenly the
   // 8 days left take under three days; laid out task by task, Ana needs
@@ -981,14 +981,9 @@ describe("laidOutStatus: the status never finishes before Work left", () => {
       .at(-1)!;
     expect(clientPeople < quinn.end).toBe(true);
 
-    const plain = client(trackerStatus(t, withTest, teams, TODAY));
     const s = laidOutStatus(t, withTest, teams, TODAY);
     const row = client(s);
-    const expected =
-      clientPeople > plain.projectedFinish!
-        ? clientPeople
-        : plain.projectedFinish!;
-    expect(row.projectedFinish).toBe(expected);
+    expect(row.projectedFinish).toBe(clientPeople);
     expect(row.projectedFinish).not.toBe("2026-11-30");
     if (row.laidOut) expect(row.laidOut.people).not.toContain("Quinn");
     // Not lost: said beside the reading.
@@ -999,7 +994,51 @@ describe("laidOutStatus: the status never finishes before Work left", () => {
     });
   });
 
-  it("changes nothing when the work is spread out and fits", () => {
+  it("reads earlier than an even split when tasks are already in review", () => {
+    // 3PS: Client's people are done 2026-12-08 in Work left, while the
+    // status counted 11 tasks in review as work they still had to do, shared
+    // evenly, and read 2026-12-15. Here two big tasks wait in review: the
+    // developers have handed them on, so they are done with t1 to t4.
+    const review = (id: string) =>
+      issue(`J-${id}`, "indeterminate", "In Review", { assignee: ana });
+    const reviewProject: Project = {
+      ...project,
+      epics: [
+        {
+          ...project.epics[0],
+          tasks: [
+            ...project.epics[0].tasks,
+            clientTask("r1", 6),
+            clientTask("r2", 6),
+          ],
+        },
+      ],
+    };
+    const open = ["t1", "t2", "t3", "t4"].map((id) =>
+      issue(`J-${id}`, "new", "To Do"),
+    );
+    const base = slotsTracker([...done, ...open, review("r1"), review("r2")]);
+    const t = {
+      ...base,
+      taskMap: { ...base.taskMap, "J-r1": "r1", "J-r2": "r2" },
+    };
+    const plain = client(trackerStatus(t, reviewProject, DEVS, TODAY));
+    const work = remainingWork(t, reviewProject, DEVS, TODAY)!;
+    expect(work.waitingToClose.tasks).toBe(2);
+    const laid = laidOutFinishes(work).find(
+      (l) => l.specialization === "Client",
+    )!;
+    // Counting the review queue as work left reads later than Work left.
+    expect(plain.projectedFinish! > laid.finish!).toBe(true);
+
+    const row = client(laidOutStatus(t, reviewProject, DEVS, TODAY));
+    expect(row.projectedFinish).toBe(laid.finish);
+    expect(row.marginDays).toBe(row.bufferDays! + row.varianceDays);
+    expect(row.marginDays!).toBeGreaterThan(plain.marginDays!);
+    expect(row.laidOut?.evenSplit.projectedFinish).toBe(plain.projectedFinish);
+  });
+
+  it("changes nothing when Work left has the same finish", () => {
     // The same four tasks, nobody holding them: one each for Ana, Bo and
     // Cy, and the fourth for whoever is free first.
     const open = ["t1", "t2", "t3", "t4"].map((id) =>

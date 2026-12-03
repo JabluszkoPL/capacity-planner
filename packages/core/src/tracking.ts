@@ -966,12 +966,13 @@ export interface SpecializationStatus {
   };
   /**
    * Set when Work left, laid out task by task with one person on each (see
-   * `remainingWork`), has this specialization's people done later than the
-   * reading above would put it. They are not done before their last task
-   * is, so that later date is the projected finish then, and margin,
-   * variance and kind follow it. Its tasks someone of another specialization
-   * holds don't count here (see `heldElsewhere`). `evenSplit` keeps the reading it replaced:
-   * the plan's pace, or the work left shared evenly across its people (see
+   * `remainingWork`), has this specialization's people done on another day
+   * than the reading above would put it. They are done when their last task
+   * is, so that date is the projected finish, earlier or later, and margin,
+   * variance and kind follow it: the Overview and Work left agree. Its tasks
+   * someone of another specialization holds don't count here (see
+   * `heldElsewhere`). `evenSplit` keeps the reading it replaced: the plan's
+   * pace, or the work left shared evenly across its people (see
    * `peopleLate`). Never set for end-phase work.
    */
   laidOut?: {
@@ -1132,11 +1133,12 @@ export interface TrackerStatusOptions {
    */
   unestimatedDays?: number;
   /**
-   * When Work left lays out each specialization's open tasks done: a floor
-   * for its projected finish. The plan's pace and an even split across its
-   * people both ignore who holds which task, tasks one person must do one
-   * after another, and work nobody has picked up, so either can read earlier
-   * than the work can really be done. See `SpecializationStatus.laidOut`;
+   * When Work left lays out each specialization's open tasks done: its
+   * projected finish, for development. The plan's pace and an even split
+   * across its people both ignore who holds which task, tasks one person
+   * must do one after another, work nobody has picked up, and work already
+   * handed on to review or QA, so either can read earlier or later than the
+   * work can really be done. See `SpecializationStatus.laidOut`;
    * `laidOutStatus` in forecast.ts fills this in.
    */
   laidOut?: LaidOutFinish[];
@@ -2381,7 +2383,7 @@ function specializationBreakdown(
   /** Tasks with no estimate counted at an assumed one: still listed as
    *  without an estimate. */
   assumed: ReadonlySet<ID> = new Set(),
-  /** Work left's finish per specialization: a floor for development's. */
+  /** Work left's finish per specialization: development's projected finish. */
   laidOut: readonly LaidOutFinish[] = [],
 ): SpecializationStatus[] {
   const specOf = new Map<ID, string>();
@@ -2613,11 +2615,13 @@ function specializationBreakdown(
   }
 
   // A specialization is done when its people are, as Work left lays out
-  // their tasks one person on each. The readings above count plan days, not
-  // tasks, so one person with a queue of tasks while the others sit idle
-  // reads as finishing far sooner than it can: never earlier. Its tasks that
-  // someone of another specialization holds are that person's work, so they
-  // don't move its date; they are named instead (heldElsewhere).
+  // their tasks one person on each: that is its projected finish, earlier
+  // or later. The readings above count plan days, not tasks: one person
+  // with a queue of tasks while the others sit idle reads far sooner than
+  // it can be done, and tasks already handed on to review or QA read as
+  // work its people still have to do. Its tasks that someone of another
+  // specialization holds are that person's work, so they don't move its
+  // date; they are named instead (heldElsewhere).
   const laidOutBySpec = new Map(
     laidOut.map((l) => [normName(l.specialization), l]),
   );
@@ -2633,16 +2637,14 @@ function specializationBreakdown(
     }
     const l = laidOutBySpec.get(normName(r.specialization));
     if (!l) continue;
-    const later = (d: string | null | undefined): d is string =>
-      !!d && d > r.projectedFinish!;
-    if (!later(l.finish)) {
-      if (later(l.heldElsewhere?.finish)) r.heldElsewhere = l.heldElsewhere;
-      continue;
-    }
-    const calendar = teamCalendar(project, teams, r.specialization);
-    if (l.heldElsewhere && l.heldElsewhere.finish > l.finish) {
+    // Nothing of its own laid out (all of it handed on, or held by people
+    // of another specialization): Work left has no date to give it.
+    const finish = l.finish ?? r.projectedFinish;
+    if (l.heldElsewhere && l.heldElsewhere.finish > finish) {
       r.heldElsewhere = l.heldElsewhere;
     }
+    if (l.finish === null || l.finish === r.projectedFinish) continue;
+    const calendar = teamCalendar(project, teams, r.specialization);
     r.laidOut = {
       finish: l.finish,
       people: l.people,

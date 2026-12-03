@@ -348,23 +348,27 @@ days after it" or "the work left is done by 2026-11-27, before the end of
 development". End-phase work (QA) keeps its own schedule and is only counted by
 people once it would miss the end date.
 
-**Never before Work left.** Both of those count plan days, not tasks: they
+**As Work left lays it out.** Both of those count plan days, not tasks: they
 don't know that one person holds four tasks while the others are free, that
-those four must be done one after another, or that a bug nobody has picked up
-still has to be done by someone. So a development specialization's projected
-finish is never earlier than the day its people are done in **Work left** (as
-that view shows it by default): the "done by" in its group header there. When
-Work left is later, its date is the projected finish, and the margin, variance
-and verdict follow it. The status line then says why, for example "Laid out
-person by person: Client done by 2026-12-07 (last to finish: Konrad). At the
-plan's pace: 2026-12-02, 2 days to spare.", the Projected finish tile repeats
-the earlier date under the new one, and the specialization's row says the
-same. A task someone of another specialization holds (Client tasks Jira has on
-a tester) is that person's work: it counts towards their group, not this one.
-It is still development work, so when it runs past the finish the status line
-names it: "2 Client tasks held by Piotr T (QA) run to 2026-12-11." End-phase
-work (QA) is never held to Work left. History samples taken on a refresh are
-not either, so the history chart keeps measuring against the plan.
+those four must be done one after another, that a bug nobody has picked up
+still has to be done by someone, or that tasks already in review or QA are out
+of the developers' hands. So a development specialization's projected finish
+is the day its people are done in **Work left** (as that view shows it by
+default): the "done by" in its group header there, whether that is earlier or
+later than the plan's pace. The Overview and Work left then always agree, and
+the margin, variance and verdict follow that date. The status line says why,
+for example "Laid out person by person: Client done by 2026-12-07 (last to
+finish: Konrad). At the plan's pace: 2026-12-02, 2 days to spare.", the
+Projected finish tile repeats the other date under the new one, and the
+specialization's row says the same. A specialization with nothing of its own
+left to lay out (everything handed on to review, or held by people of another
+specialization) keeps the plan's reading. A task someone of another
+specialization holds (Client tasks Jira has on a tester) is that person's
+work: it counts towards their group, not this one. It is still development
+work, so when it runs past the finish the status line names it: "2 Client
+tasks held by Piotr T (QA) run to 2026-12-11." End-phase work (QA) is never
+read from Work left. History samples taken on a refresh are not either, so the
+history chart keeps measuring against the plan.
 
 **Several teams on one initiative.** When the tracker's tasks belong to more
 than one team, a **Teams in this reading** box sits above Status. It lists the

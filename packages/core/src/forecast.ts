@@ -932,15 +932,17 @@ export function laidOutFinishes(work: RemainingWork): LaidOutFinish[] {
 }
 
 /**
- * {@link trackerStatus} held to Work left: no development specialization
- * reads as finishing before Work left (as the Work left view shows it by
+ * {@link trackerStatus} read from Work left: each development
+ * specialization finishes when Work left (as the Work left view shows it by
  * default: To Do and In Progress, must-do work, tasks with no estimate as
- * `options.unestimatedDays` says) has its last task done. See
+ * `options.unestimatedDays` says) has its people's last task done, earlier
+ * or later than the plan's pace or an even split would put it. See
  * `SpecializationStatus.laidOut`.
  *
  * Tasks past In Progress are not laid out, as in the view: the developer has
- * handed them on. Read with "Count tasks past To Do and In Progress as done"
- * ticked, they are closed in `tracker` already, so nothing changes.
+ * handed them on, so they don't hold development's finish back. Read with
+ * "Count tasks past To Do and In Progress as done" ticked, they are closed in
+ * `tracker` already, so nothing changes.
  */
 export function laidOutStatus(
   tracker: Tracker,

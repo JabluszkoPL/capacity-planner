@@ -118,7 +118,16 @@ function Now({ person, baseUrl }: { person: ForecastPerson; baseUrl: string }) {
       {person.current.map((item) => (
         <div key={item.taskId}>
           <TaskRef item={item} baseUrl={baseUrl} />
-          <span className="muted"> · until {item.end}</span>
+          {item.assignedBy === "planner" && <Tags item={item} />}
+          <span className="muted">
+            {" "}
+            · until {item.end}
+            {item.assignedBy === "planner"
+              ? item.jiraAssignee
+                ? ` · Jira has it on ${item.jiraAssignee}, who isn't on the plan`
+                : " · in progress with nobody assigned in Jira"
+              : ""}
+          </span>
         </div>
       ))}
       {person.unestimated.map((u) => (
@@ -620,9 +629,10 @@ export function RemainingWorkPanel({
       </div>
       <p className="muted">
         Only tasks in To Do or In Progress are planned. Work in progress (▶)
-        stays with whoever has it, for what Jira says is left of it. Of the
-        rest, what Jira already has on someone goes to them first, then the rest
-        by Jira priority: low-priority work comes last.
+        stays with whoever has it, for what Jira says is left of it; when nobody
+        on the plan has it, it goes first to whoever is free first. Of the rest,
+        what Jira already has on someone goes to them first, then the rest by
+        Jira priority: low-priority work comes last.
         {work.countWaiting &&
           work.waitingToClose.tasks > 0 &&
           ` ${plural(work.waitingToClose.tasks, "task")} past In Progress (⏸, ${days(work.waitingToClose.days)} d) ${work.waitingToClose.tasks === 1 ? "is" : "are"} planned too, at ${work.waitingToClose.tasks === 1 ? "its" : "their"} whole estimate, with whoever has ${work.waitingToClose.tasks === 1 ? "it" : "them"} in Jira.`}

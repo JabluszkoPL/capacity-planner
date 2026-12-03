@@ -25,12 +25,16 @@
  * - **Work someone holds stays with them.** A task in progress in Jira,
  *   assigned to someone on the plan, is booked to that person from today for
  *   what Jira says is left of it (never more than its estimate); they are free
- *   for anything else only once it is done. A task assigned in Jira but not
- *   started yet goes to its assignee too, in its turn. Everything nobody holds
- *   is handed out by the scheduler, and marked as its suggestion. A Jira
+ *   for anything else only once it is done. Work in progress nobody on the
+ *   plan holds (unassigned in Jira, or on someone who isn't on the plan) is
+ *   handed out before anything else, to whoever is free first, and is their
+ *   current work: somebody has started it, so it is never queued behind work
+ *   nobody has touched. A task assigned in Jira but not started yet goes to
+ *   its assignee too, in its turn. Everything nobody holds is handed out by
+ *   the scheduler, and marked as its suggestion. A Jira
  *   assignee is matched to a person by Jira account, by full name, or by a
  *   short name ("Michał K" for "Michał Kowalski") when only one person fits.
- * - **Assigned work first, low priority last.** Of the work not started yet,
+ * - **Started work first, low priority last.** Of the work not started yet,
  *   what Jira already has on someone is taken before what nobody holds, and
  *   within each, by Jira priority (highest first; a task's priority is its
  *   most urgent open issue's, and none counts as Medium). The plan's own order
@@ -189,7 +193,11 @@ export interface ForecastPerson {
   memberId: ID;
   name: string;
   specialization: string;
-  /** What they are on now: in progress in Jira, assigned to them. */
+  /**
+   * What they are on now: in progress in Jira, either assigned to them or,
+   * when nobody on the plan holds it, handed to them first (`assignedBy`
+   * `"planner"`).
+   */
   current: ForecastItem[];
   /** In progress in Jira with them, but with no estimate to lay out. */
   unestimated: UnestimatedTask[];
@@ -370,6 +378,8 @@ export function priorityRank(priority: string | undefined): number {
 
 /** Ranks per group: everything assigned comes before anything unassigned. */
 const UNASSIGNED_RANK = 5;
+/** Work in progress nobody on the plan holds: before anything not started. */
+const IN_PROGRESS_RANK = -2 * UNASSIGNED_RANK;
 
 /**
  * The one person whose short name fits a Jira display name: same first name,
@@ -598,9 +608,16 @@ export function remainingWork(
     }
     if (person) assignees[task.id] = person.id;
     rank[task.id] =
-      (person ? 0 : UNASSIGNED_RANK) + priorityRank(state.priority);
-    // Planned now, whatever it was skipped for.
-    return { ...task, excluded: false, estimateDays: remaining };
+      (state.inProgress ? IN_PROGRESS_RANK : person ? 0 : UNASSIGNED_RANK) +
+      priorityRank(state.priority);
+    // Planned now, whatever it was skipped for. Work already started isn't
+    // waiting on its prerequisites any more.
+    return {
+      ...task,
+      excluded: false,
+      estimateDays: remaining,
+      ...(state.inProgress ? { dependsOn: undefined } : {}),
+    };
   };
 
   const epics: Epic[] = [];
@@ -815,7 +832,8 @@ export function remainingWork(
   }
   const forecastPeople = [...roster].map(([id, who]): ForecastPerson => {
     const mine = items.filter((a) => a.memberId === id);
-    const current = mine.filter((a) => pinned.includes(a));
+    // Started work, whether Jira has it on them or it was handed to them.
+    const current = mine.filter((a) => a.inProgress);
     return {
       memberId: id,
       name: who.name,
@@ -824,7 +842,7 @@ export function remainingWork(
       unestimated: unestimatedTasks.filter(
         (u) => u.inProgress && u.memberId === id,
       ),
-      next: mine.find((a) => !pinned.includes(a)) ?? null,
+      next: mine.find((a) => !current.includes(a)) ?? null,
       tasks: mine.length,
       days: round2(mine.reduce((sum, a) => sum + a.estimateDays, 0)),
       finish: mine.reduce<string | null>(

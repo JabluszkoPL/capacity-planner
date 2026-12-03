@@ -493,12 +493,17 @@ each person runs out of work, and when all of it is done.
 - **Work someone holds stays with them.** A task in progress in Jira (marked ▶)
   stays with its assignee for what Jira says is left of it (never more than its
   estimate). When Jira has nothing left on it, it has overrun its estimate, not
-  finished, so it keeps its whole estimate. A task assigned in Jira but not
-  started goes to its assignee. Everything nobody holds goes to whoever would
+  finished, so it keeps its whole estimate. A task in progress that nobody on
+  the plan holds (unassigned in Jira, or on someone who isn't on the plan) is
+  handed out before anything else, to whoever is free first, and shows as
+  their current work under **Now**, marked **suggested**: someone has started
+  it, so it never queues behind work nobody has touched, and its prerequisites
+  no longer hold it back. A task assigned in Jira but not started goes to its
+  assignee. Everything nobody holds goes to whoever would
   finish it soonest and is marked **suggested** (striped in the timeline). A Jira assignee is
   matched by Jira account, by full name, or by a short name ("Michał K" for
   "Michał Kowalski") when only one person fits.
-- **Assigned work first, low priority last.** Of the work not started yet,
+- **Started work first, low priority last.** Of the work not started yet,
   what Jira already has on someone is taken before what nobody holds. Within
   each, Jira priority decides: Highest (or Blocker, Critical) first, Lowest
   (or Trivial) last, and a task with no priority counts as Medium. A task

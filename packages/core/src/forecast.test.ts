@@ -332,6 +332,46 @@ describe("remainingWork", () => {
       ).toEqual(["t2", "t1", "t3"]);
     });
 
+    it("starts work in progress nobody on the plan holds before anything else", () => {
+      // J-3 is in progress, unassigned, low priority and last in the plan;
+      // J-4 likewise, on someone who isn't on the plan. Both were started,
+      // so Ana is on them now, ahead of work Jira has on her and work of
+      // the highest priority, and they are her current work.
+      const p: Project = {
+        ...project,
+        epics: [
+          {
+            ...project.epics[0],
+            tasks: [
+              ...project.epics[0].tasks,
+              // Started already, so its prerequisite no longer holds it.
+              task("t4", 1, "dev", ["t1"]),
+            ],
+          },
+        ],
+      };
+      const t = tracker([
+        todo("J-1", { priority: "Highest" }),
+        todo("J-2", { assignee: ana }),
+        issue("J-3", "indeterminate", "In Progress", { priority: "Low" }),
+        issue("J-4", "indeterminate", "In Progress", {
+          assignee: { accountId: "acc-zed", displayName: "Zed Outside" },
+        }),
+      ]);
+      t.taskMap = { ...t.taskMap, "J-4": "t4" };
+      const w = remainingWork(t, p, SOLO, TODAY)!;
+      expect(w.items.map((a) => a.taskId)).toEqual(["t4", "t3", "t2", "t1"]);
+      expect(w.items[0]).toMatchObject({
+        inProgress: true,
+        assignedBy: "planner",
+        jiraAssignee: "Zed Outside",
+        start: TODAY,
+      });
+      const her = w.people.find((x) => x.name === "Ana")!;
+      expect(her.current.map((a) => a.taskId)).toEqual(["t4", "t3"]);
+      expect(her.next?.taskId).toBe("t2");
+    });
+
     it("ranks both of Jira's priority schemes, anything else as Medium", () => {
       expect(
         [

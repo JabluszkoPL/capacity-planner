@@ -426,6 +426,10 @@ function chunk<T>(items: T[], size: number): T[][] {
 /**
  * Read one initiative and everything under it, and assemble a snapshot.
  *
+ * `key` may also be a single epic: the snapshot then has that epic as its
+ * initiative and as its only epic, so a tracker or a project built from it
+ * reads exactly like one from an initiative with one epic.
+ *
  * Roughly `1 + 1 + candidates + ceil(epics / 50)` requests; an initiative with
  * fifteen epics and four hundred children is about six.
  */
@@ -457,7 +461,11 @@ export async function fetchInitiativeSnapshot(
     "GET",
   );
 
-  const epics = await findEpics(ctx, key, fields);
+  // An epic stands for itself: its issues are the work. Asking Jira for its
+  // "epics" would return those issues, and their sub-tasks as their work.
+  const epics = isEpic(initiative)
+    ? [initiative]
+    : await findEpics(ctx, key, fields);
   const epicKeys = epics
     .map((raw) =>
       typeof raw === "object" && raw !== null

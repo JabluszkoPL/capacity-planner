@@ -193,6 +193,28 @@ describe("fetchInitiativeSnapshot", () => {
     expect(snap.epics).toHaveLength(2);
   });
 
+  it("reads an epic as an initiative with that one epic", async () => {
+    // ACME-10 is an epic: its issues are the work, not its "epics".
+    const epic = epicsFixture.issues[0];
+    const { promise, calls } = run([
+      ok(fieldList),
+      ok(epic),
+      ok(childrenPage1),
+      ok(childrenPage2),
+    ]);
+    const snap = await promise;
+    expect(snap.initiative.key).toBe("ACME-10");
+    expect(snap.epics.map((e) => e.key)).toEqual(["ACME-10"]);
+    expect(snap.epics[0].children.map((c) => c.statusCategory)).toEqual([
+      "done",
+      "indeterminate",
+      "new",
+    ]);
+    // No hierarchy query: straight to the epic's children.
+    expect(calls).toHaveLength(4);
+    expect(jqlOf(calls[2])).toContain("parent in (ACME-10)");
+  });
+
   it("keeps only epics unless that would leave nothing", async () => {
     const snap = await run(happyScript()).promise;
     // ACME-99 is a Task that rode along on the hierarchy query.

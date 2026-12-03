@@ -110,7 +110,7 @@ export function ProjectsDashboard() {
         actions={
           <>
             <Button icon="jira" onClick={() => setJiraOpen(true)}>
-              From Jira initiative
+              From Jira
             </Button>
             <ImportProjectsButton />
             <ExportProjectsButton />
@@ -134,6 +134,10 @@ export function ProjectsDashboard() {
         <NewProjectForm
           onCreate={createProject}
           onCancel={() => setNewOpen(false)}
+          onFromJira={() => {
+            setNewOpen(false);
+            setJiraOpen(true);
+          }}
         />
       </Modal>
 

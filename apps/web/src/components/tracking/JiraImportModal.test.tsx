@@ -155,7 +155,7 @@ describe("New plan from Jira", () => {
       screen.getByRole("button", { name: "New plan from Jira" }),
     );
     const dialog = screen.getByRole("dialog", {
-      name: "New plan from a Jira initiative",
+      name: "New project from Jira",
     });
 
     // Staffing and buffer default to the tracker's baseline.
@@ -194,7 +194,7 @@ describe("New plan from Jira", () => {
       screen.getByRole("button", { name: "New plan from Jira" }),
     );
     const dialog = screen.getByRole("dialog", {
-      name: "New plan from a Jira initiative",
+      name: "New project from Jira",
     });
     // Last import's mapping comes back, even for a specialization no team has.
     expect(within(dialog).getByLabelText("Tag 1")).toHaveValue("old");
@@ -300,15 +300,13 @@ describe("New plan from Jira", () => {
     });
     renderAt("/");
 
-    await user.click(
-      screen.getByRole("button", { name: "From Jira initiative" }),
-    );
+    await user.click(screen.getByRole("button", { name: "From Jira" }));
     const dialog = screen.getByRole("dialog");
     const download = within(dialog).getByRole("button", { name: "Download" });
     expect(download).toBeDisabled();
 
     await user.type(
-      within(dialog).getByLabelText("Initiative link or key"),
+      within(dialog).getByLabelText("Initiative or epic link or key"),
       "not a link",
     );
     await user.click(download);

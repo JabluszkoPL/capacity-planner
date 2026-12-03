@@ -48,8 +48,9 @@ interface JiraImportModalProps {
 }
 
 /**
- * Build a new project from a Jira initiative and compare it with the plan the
- * initiative is tracked against today.
+ * Build a new project from a Jira initiative or a single epic, and compare it
+ * with the plan it is tracked against today. The project is an ordinary one,
+ * free to edit; adding it to Tracking is a choice made here.
  *
  * The body is only mounted while open, so every opening starts from fresh
  * defaults rather than whatever was half-typed last time.
@@ -63,7 +64,7 @@ export function JiraImportModal({
     <Modal
       open={open}
       onClose={onClose}
-      title="New plan from a Jira initiative"
+      title="New project from Jira"
       className="jira-import"
     >
       {/* A crash in here must not take the whole page down with it. */}
@@ -114,7 +115,7 @@ function ImportBody({
           This snapshot of {source.initiativeKey} has no child issues to plan.
           {tracker
             ? " It was probably saved by an older version of Planner — press Refresh on the tracker, then try again."
-            : " Check that the initiative has epics with issues under them."}
+            : " Check that the initiative has epics with issues under them, or that the epic has issues."}
         </p>
         <div className="modal-actions">
           <Button onClick={onClose}>Close</Button>
@@ -129,7 +130,7 @@ function ImportBody({
 
 const LINK_MESSAGES: Record<string, string> = {
   "no-key":
-    "That link has no issue key in it. Paste a link to the initiative, or its key like ABC-123.",
+    "That link has no issue key in it. Paste a link to the initiative or epic, or its key like ABC-123.",
   "no-host":
     "Planner can't tell which Jira site that is. Paste the full link, or set your Jira URL in Jira settings.",
   "untrusted-host": "That link doesn't point at a Jira site.",
@@ -194,10 +195,10 @@ function DownloadStep({
   return (
     <form onSubmit={submit}>
       <p className="modal-hint">
-        Downloads the initiative's epics and child issues and turns them into a
-        project: one task per issue, sized by its original estimate. Status is
-        ignored, so finished work is planned too and the tracker can say how far
-        along you are.
+        Downloads an initiative's epics and their issues, or one epic's issues,
+        and turns them into a project you can edit like any other: one task per
+        issue, sized by its original estimate. Status is ignored, so finished
+        work is planned too and the tracker can say how far along you are.
       </p>
       {!connected && (
         <div className="warn-box">
@@ -205,7 +206,7 @@ function DownloadStep({
         </div>
       )}
       <label className="modal-field-label" htmlFor={inputId}>
-        Initiative link or key
+        Initiative or epic link or key
       </label>
       <input
         id={inputId}
@@ -240,6 +241,11 @@ function DownloadStep({
 }
 
 /* ------------------------------ preview step ------------------------------ */
+
+/** "1 epic", "3 issues". */
+function plural(n: number, word: string): string {
+  return `${n} ${word}${n === 1 ? "" : "s"}`;
+}
 
 const SOURCE_WORDS: Record<SpecializationSource, string> = {
   plan: "from the old plan",
@@ -321,7 +327,7 @@ function PreviewStep({
     });
     toast(
       trackerId
-        ? `Created ${preview.built.project.name} — compare it in Tracking`
+        ? `Created ${preview.built.project.name} and added ${source.initiativeKey} to Tracking`
         : `Created ${preview.built.project.name}`,
     );
     onClose();
@@ -333,10 +339,10 @@ function PreviewStep({
       <p className="modal-hint">
         <strong>{source.initiativeKey}</strong>{" "}
         {source.snapshot.initiative.summary} ·{" "}
-        {preview.built.project.epics.length} epics · {taskCount} issues ·
-        snapshot {source.snapshot.fetchedAt.slice(0, 16).replace("T", " ")}.
-        Each issue becomes a task sized by its original estimate, whatever its
-        status.
+        {plural(preview.built.project.epics.length, "epic")} ·{" "}
+        {plural(taskCount, "issue")} · snapshot{" "}
+        {source.snapshot.fetchedAt.slice(0, 16).replace("T", " ")}. Each issue
+        becomes a task sized by its original estimate, whatever its status.
       </p>
 
       <div className="jira-import-fields">
@@ -435,7 +441,7 @@ function PreviewStep({
           </datalist>
         </div>
         <div className="field">
-          <label htmlFor={`${id}-track`}>Compare with Jira in</label>
+          <label htmlFor={`${id}-track`}>Add to Tracking</label>
           <select
             id={`${id}-track`}
             value={trackValue}
@@ -450,13 +456,13 @@ function PreviewStep({
               });
             }}
           >
-            <option value="new">A new tracker</option>
+            <option value="new">Yes, as a new tracker</option>
             {sameInitiative.map((t) => (
               <option key={t.id} value={`switch:${t.id}`}>
-                {t.name} (switch its baseline)
+                Yes, as the baseline of {t.name}
               </option>
             ))}
-            <option value="none">Nowhere — just the project</option>
+            <option value="none">No, just the project</option>
           </select>
         </div>
       </div>

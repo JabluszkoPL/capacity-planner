@@ -8,7 +8,7 @@ const SITE = "https://acme.atlassian.net";
 function setup(fallbackBaseUrl = "") {
   const onAdd = vi.fn();
   render(<AddTrackerForm fallbackBaseUrl={fallbackBaseUrl} onAdd={onAdd} />);
-  const input = screen.getByLabelText("Initiative link or key");
+  const input = screen.getByLabelText("Initiative or epic link or key");
   const submit = screen.getByRole("button", { name: "+ Add tracker" });
   const paste = (value: string) => {
     fireEvent.change(input, { target: { value } });
@@ -103,7 +103,7 @@ describe("AddTrackerForm", () => {
     const user = userEvent.setup();
     const onAdd = vi.fn();
     render(<AddTrackerForm fallbackBaseUrl={SITE} onAdd={onAdd} />);
-    await user.click(screen.getByLabelText("Initiative link or key"));
+    await user.click(screen.getByLabelText("Initiative or epic link or key"));
     await user.keyboard("ACME-9{Enter}");
     expect(onAdd).toHaveBeenCalledWith({
       url: "ACME-9",

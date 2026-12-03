@@ -71,16 +71,18 @@ export function AddTrackerForm({
           <Icon name="jira" size={17} />
         </span>
         <div>
-          <h2 className="add-tracker-heading">Track a Jira initiative</h2>
+          <h2 className="add-tracker-heading">
+            Track a Jira initiative or epic
+          </h2>
           <p className="muted">
-            Paste the initiative&apos;s link, then link it to the plan it should
-            be measured against.
+            Paste its link, then link it to the plan it should be measured
+            against.
           </p>
         </div>
       </div>
       <div className="add-tracker-row">
         <div className="field grow">
-          <label htmlFor="tracker-link">Initiative link or key</label>
+          <label htmlFor="tracker-link">Initiative or epic link or key</label>
           <input
             id="tracker-link"
             type="text"

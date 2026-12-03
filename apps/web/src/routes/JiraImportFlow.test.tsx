@@ -151,11 +151,13 @@ describe.each([
       const dialog = screen.getByRole("dialog");
       expect(dialog).not.toHaveTextContent("Couldn't build the plan");
 
-      const trackSelect = within(dialog).getByLabelText("Compare with Jira in");
+      const trackSelect = within(dialog).getByLabelText("Add to Tracking");
       if (track === "switch") {
         await user.selectOptions(
           trackSelect,
-          within(trackSelect).getByRole("option", { name: /switch/ }),
+          within(trackSelect).getByRole("option", {
+            name: /as the baseline of/,
+          }),
         );
       } else if (track === "none") {
         await user.selectOptions(trackSelect, "none");
@@ -194,14 +196,28 @@ describe("New plan from Jira, from the Projects page", () => {
   it("renders the dashboard entry point without crashing", async () => {
     const user = userEvent.setup();
     renderApp(state(true), "/");
-    await user.click(
-      screen.getByRole("button", { name: "From Jira initiative" }),
-    );
+    await user.click(screen.getByRole("button", { name: "From Jira" }));
     expect(screen.getByRole("dialog")).toHaveTextContent(
-      "Initiative link or key",
+      "Initiative or epic link or key",
     );
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.queryByText(/CRASHED/)).not.toBeInTheDocument();
+  });
+
+  it("offers Jira from the New project dialog", async () => {
+    const user = userEvent.setup();
+    renderApp(state(true), "/");
+    await user.click(screen.getByRole("button", { name: "New project" }));
+    await user.click(
+      within(screen.getByRole("dialog")).getByRole("button", {
+        name: "From Jira…",
+      }),
+    );
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveTextContent("New project from Jira");
+    expect(
+      within(dialog).getByLabelText("Initiative or epic link or key"),
+    ).toBeInTheDocument();
   });
 });

@@ -202,13 +202,19 @@ describe("Tracking tab", () => {
     expect(screen.getByRole("button", { name: "Refresh all" })).toBeDisabled();
 
     // The add form is put away until asked for, and Escape puts it back.
-    expect(screen.queryByLabelText("Initiative link or key")).toBeNull();
+    expect(
+      screen.queryByLabelText("Initiative or epic link or key"),
+    ).toBeNull();
     const add = screen.getByRole("button", { name: "Add tracker" });
     await user.click(add);
     expect(add).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByLabelText("Initiative link or key")).toHaveFocus();
+    expect(
+      screen.getByLabelText("Initiative or epic link or key"),
+    ).toHaveFocus();
     await user.keyboard("{Escape}");
-    expect(screen.queryByLabelText("Initiative link or key")).toBeNull();
+    expect(
+      screen.queryByLabelText("Initiative or epic link or key"),
+    ).toBeNull();
   });
 
   it("creates a tracker from a pasted link and opens it", async () => {
@@ -216,7 +222,7 @@ describe("Tracking tab", () => {
     renderTracking();
 
     await user.type(
-      screen.getByLabelText("Initiative link or key"),
+      screen.getByLabelText("Initiative or epic link or key"),
       `${SITE}/browse/ACME-1`,
     );
     await user.click(screen.getByRole("button", { name: "+ Add tracker" }));
@@ -234,7 +240,7 @@ describe("Tracking tab", () => {
     const user = userEvent.setup();
     renderTracking();
     await user.type(
-      screen.getByLabelText("Initiative link or key"),
+      screen.getByLabelText("Initiative or epic link or key"),
       `${SITE}/browse/ACME-1`,
     );
     await user.click(screen.getByRole("button", { name: "+ Add tracker" }));
@@ -261,7 +267,7 @@ describe("Tracking tab", () => {
     renderTracking();
 
     await user.type(
-      screen.getByLabelText("Initiative link or key"),
+      screen.getByLabelText("Initiative or epic link or key"),
       `${SITE}/browse/ACME-1`,
     );
     await user.click(screen.getByRole("button", { name: "+ Add tracker" }));
@@ -363,7 +369,7 @@ describe("Tracking tab", () => {
     renderTracking();
 
     await user.type(
-      screen.getByLabelText("Initiative link or key"),
+      screen.getByLabelText("Initiative or epic link or key"),
       `${SITE}/browse/ACME-1`,
     );
     await user.click(screen.getByRole("button", { name: "+ Add tracker" }));

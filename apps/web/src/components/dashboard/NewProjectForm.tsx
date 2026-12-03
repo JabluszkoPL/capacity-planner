@@ -7,9 +7,15 @@ interface NewProjectFormProps {
   onCreate: (name: string, startDate: string) => void;
   /** Shows a Cancel button (the form lives in a modal on the dashboard). */
   onCancel?: () => void;
+  /** Offers building the project from a Jira initiative or epic instead. */
+  onFromJira?: () => void;
 }
 
-export function NewProjectForm({ onCreate, onCancel }: NewProjectFormProps) {
+export function NewProjectForm({
+  onCreate,
+  onCancel,
+  onFromJira,
+}: NewProjectFormProps) {
   const [name, setName] = useState("");
   const [startDate, setStartDate] = useState(todayISO());
 
@@ -46,6 +52,15 @@ export function NewProjectForm({ onCreate, onCancel }: NewProjectFormProps) {
           onChange={(e) => setStartDate(e.target.value)}
         />
       </Field>
+      {onFromJira && (
+        <p className="modal-hint new-project-jira">
+          Or start from Jira: download an initiative or an epic, with its issues
+          as tasks you can edit.{" "}
+          <Button small icon="jira" onClick={onFromJira}>
+            From Jira…
+          </Button>
+        </p>
+      )}
       <div className="modal-actions">
         {onCancel && <Button onClick={onCancel}>Cancel</Button>}
         <Button type="submit" variant="primary" icon="plus" disabled={!trimmed}>

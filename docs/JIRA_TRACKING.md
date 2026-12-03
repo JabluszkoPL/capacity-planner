@@ -71,7 +71,8 @@ Jira from Electron's main process where CORS does not apply.
 
 ## Setting up a tracker
 
-Paste an initiative link into **Track a Jira initiative**. Any of these work:
+Paste an initiative or epic link into **Track a Jira initiative or epic**. An
+epic is tracked as an initiative with that one epic. Any of these work:
 
 ```
 https://your-company.atlassian.net/browse/ABC-123
@@ -131,6 +132,22 @@ keep, then update the rest. A skipped task (one imported with no estimate)
 is un-skipped when its estimate is copied. This edits the Planner project, not
 Jira, and the plan's dates move with it.
 
+## A project from Jira
+
+To start a project from work already in Jira, build it from an initiative or
+from a single epic:
+
+- on **Projects**, press **From Jira**, or **New project** and then **From
+  Jira…**, and paste the initiative's or epic's link or key.
+
+An initiative brings its epics, each with its issues; an epic comes in as a
+project with that one epic. The result is an ordinary project: edit its epics,
+tasks, estimates and teams like any other. Under **Add to Tracking**, choose
+whether to track the initiative or epic too: **Yes, as a new tracker** (the
+default) adds it to Tracking with an exact issue-to-task map, so you can
+follow it against this plan; **No, just the project** creates the project
+alone. You can still track it later with **Add tracker** on Tracking.
+
 ## Rebuilding the plan from Jira
 
 When the plan and the initiative have drifted apart — epics renamed or turned
@@ -139,7 +156,7 @@ the status reads as far behind. Instead of re-mapping by hand, build a fresh
 plan from Jira:
 
 - On a tracker, press **New plan from Jira** (it uses the last snapshot), or
-- on **Projects**, press **From Jira initiative** and paste the link.
+- on **Projects**, press **From Jira** and paste the link.
 
 Every child issue becomes a task sized by its **original estimate**, falling
 back to logged + remaining time. **Status is ignored**, so finished work is
@@ -156,9 +173,10 @@ then the default you choose.
 
 Before anything is created, the dialog shows the current plan and the rebuilt
 one side by side: estimate, finish without and with buffer, and today's status.
-By default the new project gets **a new tracker** with an exact issue-to-task
-map, so the old tracker and its history stay untouched. You can instead switch
-an existing tracker's baseline to it. To see how many people the rebuilt plan
+By default the new project is added to Tracking as **a new tracker** with an
+exact issue-to-task map, so the old tracker and its history stay untouched.
+You can instead make it the baseline of an existing tracker, or not track it
+at all. To see how many people the rebuilt plan
 needs, copy the project and add helpers or teams until the promised finish
 fits.
 
